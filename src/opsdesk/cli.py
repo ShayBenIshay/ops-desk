@@ -8,8 +8,10 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from opsdesk.app import build_agent, make_llm
+from opsdesk.adapters.yaml_kb import YamlKb
+from opsdesk.app import build_agent, human_service, make_llm
 from opsdesk.config import load_config
+from opsdesk.confirm import ConfirmError, list_expected, propose_confirmation
 from opsdesk.doctor import run_doctor
 from opsdesk.proposals import ProposalStore, proposal_statuses
 from opsdesk.tracing.sinks import read_events
@@ -119,16 +121,68 @@ def _cmd_proposals_list(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_confirm_payment(args: argparse.Namespace) -> int:
+    config_path = args.config or os.environ.get("OPSDESK_CONFIG")
+    if not config_path:
+        print("error: pass --config or set OPSDESK_CONFIG", file=sys.stderr)
+        return 1
+    config = load_config(config_path)
+    kb = YamlKb.from_config(config)
+    if args.number is None:
+        text = (config.data_dir / "payments.yaml").read_bytes().decode("utf-8")
+        expected = list_expected(text)
+        if not expected:
+            print("no expected payments")
+            return 0
+        print("Expected payments (not yet recorded as received):")
+        for e in expected:
+            where = f"{e.client:<22} {e.engagement_id or '-':<28}"
+            print(f"  {e.number:>3}  {where} {e.date:<10} {e.amount}")
+        print(
+            f"\nFile a confirmation:  opsdesk proposals confirm-payment <number> "
+            f"[--received YYYY-MM-DD] --config {config_path}"
+        )
+        return 0
+    try:
+        p = propose_confirmation(kb, human_service(config), args.number, args.received)
+    except ConfirmError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    review = f'opsdesk proposals show {p.id} --config {config_path} --data-dir "{config.data_dir}"'
+    print(
+        f"Filed proposal {p.id}. Nothing in your data has changed yet.\n"
+        f"Review it:  {review}\n"
+        "then apply it with the commands that prints, or discard it with "
+        f"`opsdesk proposals discard {p.id}`."
+    )
+    return 0
+
+
+def _find_proposal(store: ProposalStore, wanted: str):
+    """The one proposal whose id starts with ``wanted``; prints the problem and returns None."""
+    matches = [p for p in store.list() if p.id.startswith(wanted)]
+    if not matches:
+        print(f"error: no proposal matches '{wanted}'", file=sys.stderr)
+        return None
+    if len(matches) > 1:
+        print(f"error: '{wanted}' is ambiguous ({len(matches)} matches)", file=sys.stderr)
+        return None
+    return matches[0]
+
+
+def _cmd_proposals_discard(args: argparse.Namespace) -> int:
+    store = ProposalStore(_proposals_dir(args))
+    if (p := _find_proposal(store, args.proposal_id)) is None:
+        return 1
+    store.discard(p.id)
+    print(f"discarded {p.id}. Only the proposal was removed; your data was not touched.")
+    return 0
+
+
 def _cmd_proposals_show(args: argparse.Namespace) -> int:
     store = ProposalStore(_proposals_dir(args))
-    matches = [p for p in store.list() if p.id.startswith(args.proposal_id)]
-    if not matches:
-        print(f"error: no proposal matches '{args.proposal_id}'", file=sys.stderr)
+    if (p := _find_proposal(store, args.proposal_id)) is None:
         return 1
-    if len(matches) > 1:
-        print(f"error: '{args.proposal_id}' is ambiguous ({len(matches)} matches)", file=sys.stderr)
-        return 1
-    [p] = matches
     status = proposal_statuses(store.list(), _data_dir(args))[p.id]
     print(f"proposal {p.id}  ({p.created})\nfile:      {p.file}\nvia:       {p.tool}")
     print(f"status:    {status}")
@@ -218,6 +272,23 @@ def build_parser() -> argparse.ArgumentParser:
     add_proposals_location(p_show)
     p_show.add_argument("proposal_id", help="a proposal id or any unique prefix of one")
     p_show.set_defaults(func=_cmd_proposals_show)
+
+    p_confirm = proposals_sub.add_parser(
+        "confirm-payment",
+        help="file a proposal that marks an expected payment as received (the user's command; "
+        "an agent can never do this)",
+    )
+    p_confirm.add_argument("number", nargs="?", type=int, help="payment number; omit to list them")
+    p_confirm.add_argument("--received", help="date the money arrived: YYYY-MM-DD or YYYY-MM")
+    p_confirm.add_argument("--config", help="deployment config file (or set $OPSDESK_CONFIG)")
+    p_confirm.set_defaults(func=_cmd_confirm_payment)
+
+    p_discard = proposals_sub.add_parser(
+        "discard", help="delete a proposal you do not want (the data is never touched)"
+    )
+    add_proposals_location(p_discard)
+    p_discard.add_argument("proposal_id", help="a proposal id or any unique prefix of one")
+    p_discard.set_defaults(func=_cmd_proposals_discard)
     return parser
 
 

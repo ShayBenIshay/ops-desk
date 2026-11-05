@@ -288,6 +288,83 @@ def test_an_edit_that_cannot_be_proven_limited_is_refused(monkeypatch):
         edit(BLOCK, "s-1", {"status": "in-progress"})
 
 
+# --- editing an entry by position (for files whose entries have no id) --------------------------
+
+NO_IDS_BLOCK = """\
+# ledger
+- client_ref: a
+  date: 2026-06-03
+  amount:
+    amount: 100
+    currency: ILS
+  confirmed: false
+  note: "first"
+
+# two
+- client_ref: b
+  date: 2026-07
+  amount: {amount: 200, currency: ILS}
+  confirmed: false
+  note: second
+"""
+
+NO_IDS_FLOW = (
+    "- {client_ref: a, date: 2026-06-03, amount: {amount: 100, currency: ILS}, confirmed: false}\n"
+    "- {client_ref: b, date: 2026-07, amount: {amount: 200, currency: ILS}, confirmed: false}\n"
+)
+
+
+@pytest.mark.parametrize("text", [NO_IDS_BLOCK, NO_IDS_FLOW])
+def test_an_entry_can_be_edited_by_its_position(text):
+    from opsdesk.yaml_edit import edit_entry_at
+
+    new = edit_entry_at(text, 2, {"confirmed": True})
+    before, after = yaml.safe_load(text), yaml.safe_load(new)
+    assert after[0] == before[0]  # the neighbour is untouched
+    assert after[1]["confirmed"] is True
+    assert {k: v for k, v in after[1].items() if k != "confirmed"} == {
+        k: v for k, v in before[1].items() if k != "confirmed"
+    }
+
+
+def test_a_positional_edit_changes_only_that_line_in_block_files():
+    from opsdesk.yaml_edit import edit_entry_at
+
+    new = edit_entry_at(NO_IDS_BLOCK, 1, {"confirmed": True, "date": datetime.date(2026, 6, 20)})
+    assert changed(NO_IDS_BLOCK, new) == (
+        ["  date: 2026-06-03", "  confirmed: false"],
+        ["  date: 2026-06-20", "  confirmed: true"],
+    )
+
+
+def test_a_month_level_date_can_be_set_by_position():
+    from opsdesk.yaml_edit import edit_entry_at
+
+    new = edit_entry_at(NO_IDS_BLOCK, 1, {"date": "2026-06"})
+    assert yaml.safe_load(new)[0]["date"] == "2026-06"
+    assert changed(NO_IDS_BLOCK, new)[1] == ["  date: 2026-06"]
+
+
+def test_a_date_is_written_quoted_when_the_entry_quotes_its_date():
+    from opsdesk.yaml_edit import edit_entry_at
+
+    text = NO_IDS_BLOCK.replace("date: 2026-06-03", 'date: "2026-06-03"')
+    new = edit_entry_at(text, 1, {"date": datetime.date(2026, 6, 20)})
+    assert changed(text, new)[1] == ['  date: "2026-06-20"']
+    new = edit_entry_at(text, 1, {"date": "2026-06"})  # a month-level date follows suit
+    assert changed(text, new)[1] == ['  date: "2026-06"']
+    assert yaml.safe_load(new)[0]["date"] == "2026-06"
+    bare = edit_entry_at(NO_IDS_BLOCK, 1, {"date": datetime.date(2026, 6, 20)})
+    assert changed(NO_IDS_BLOCK, bare)[1] == ["  date: 2026-06-20"]
+
+
+def test_a_position_out_of_range_returns_none():
+    from opsdesk.yaml_edit import edit_entry_at
+
+    assert edit_entry_at(NO_IDS_BLOCK, 3, {"confirmed": True}) is None
+    assert edit_entry_at(NO_IDS_BLOCK, 0, {"confirmed": True}) is None
+
+
 # --- double-quoted, wrapped prose notes: the house style of the real tasks file ---------------
 
 DQ = """\

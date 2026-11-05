@@ -62,6 +62,7 @@ def test_the_acme_example_grants_propose_and_configures_the_house_rules(acme_con
     assert set(acme_config.policy.rules) == {
         "confirmed-payments-settled",
         "no-agent-receipts",
+        "closed-tasks-append-only",
         "append-only",
         "leads-manual-close",
     }

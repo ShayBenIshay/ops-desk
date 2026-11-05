@@ -34,7 +34,7 @@ def dirs(tmp_path):
     return data, tmp_path / "proposals"
 
 
-def service(dirs, rules=None, files=("tasks.yaml", "hours.yaml")):
+def service(dirs, rules=None, files=("tasks.yaml", "hours.yaml"), exclusive=True):
     data, proposals = dirs
     policy = Policy.model_validate(
         {
@@ -42,7 +42,9 @@ def service(dirs, rules=None, files=("tasks.yaml", "hours.yaml")):
             "rules": rules or {"append-only": {"files": ["hours.yaml"]}},
         }
     )
-    return ProposalService(data, ProposalStore(proposals), policy, editable=set(files))
+    return ProposalService(
+        data, ProposalStore(proposals), policy, editable=set(files), exclusive=exclusive
+    )
 
 
 def test_a_valid_proposal_is_saved_with_its_diff_and_the_rules_it_passed(dirs):
@@ -161,7 +163,7 @@ def test_a_proposal_is_stale_when_the_data_changed_some_other_way(dirs):
 
 
 def test_two_pending_proposals_on_the_same_file_are_flagged_as_conflicting(dirs):
-    svc = service(dirs)
+    svc = service(dirs, exclusive=False)
     a = svc.propose("t", "tasks.yaml", TASKS + "- {id: t-3, client_ref: a, title: x}\n", "a")
     b = svc.propose("t", "tasks.yaml", TASKS + "- {id: t-4, client_ref: a, title: y}\n", "b")
     other = svc.propose("t", "hours.yaml", HOURS + HOURS, "c")
@@ -172,7 +174,7 @@ def test_two_pending_proposals_on_the_same_file_are_flagged_as_conflicting(dirs)
 
 
 def test_applying_one_conflicting_proposal_makes_the_other_stale(dirs):
-    svc = service(dirs)
+    svc = service(dirs, exclusive=False)
     a = svc.propose("t", "tasks.yaml", TASKS + "- {id: t-3, client_ref: a, title: x}\n", "a")
     b = svc.propose("t", "tasks.yaml", TASKS + "- {id: t-4, client_ref: a, title: y}\n", "b")
     write_data(dirs, "tasks.yaml", TASKS + "- {id: t-3, client_ref: a, title: x}\n")
@@ -187,8 +189,136 @@ def test_status_is_unknown_without_a_data_folder_or_a_missing_file(dirs):
     assert proposal_statuses([p], dirs[0]) == {p.id: "unknown"}
 
 
-def test_store_lists_and_gets_proposals_newest_last(dirs):
+# --- the diff reports only what changed, even in big files full of repeated lines ----------------
+
+
+def test_a_diff_never_reports_an_unchanged_line_as_changed_in_a_large_repetitive_file(dirs):
+    # A ledger-like file: 150 entries whose `date`, `amount` and `confirmed` lines repeat in every
+    # entry. Changing `date` and `confirmed` of one entry leaves `amount` unchanged between them,
+    # with no unique line in between to anchor on.
+    block = (
+        "- client: c-{n}\n  date: 2026-01-01\n  amount: 1500\n  confirmed: false\n  note: same\n"
+    )
+    text = "".join(block.format(n=n) for n in range(150))
+    write_data(dirs, "tasks.yaml", text)
+    target = block.format(n=7)
+    new = text.replace(
+        target,
+        target.replace("date: 2026-01-01", "date: 2026-11-05").replace(
+            "confirmed: false", "confirmed: true"
+        ),
+    )
+    p = service(dirs).propose("t", "tasks.yaml", new, "r")
+    removed = [ln for ln in p.diff.splitlines() if ln.startswith("-") and not ln.startswith("---")]
+    added = [ln for ln in p.diff.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+    assert removed == ["-  date: 2026-01-01", "-  confirmed: false"]
+    assert added == ["+  date: 2026-11-05", "+  confirmed: true"]
+
+
+def test_a_large_diff_is_still_a_valid_patch_that_applies(dirs):
+    block = "- id: e-{n}\n  amount: 1\n  currency: ILS\n  confirmed: false\n  note: same\n"
+    text = "".join(block.format(n=n) for n in range(150))
+    write_data(dirs, "tasks.yaml", text)
+    new = text.replace("  note: same\n", "  note: different\n", 2)
+    p = service(dirs).propose("t", "tasks.yaml", new, "r")
+    if shutil.which("git") is None:
+        pytest.skip("git not available")
+    patch = dirs[1] / f"{p.id}.patch"
+    subprocess.run(
+        ["git", "-c", "core.autocrlf=false", "apply", str(patch)],
+        cwd=dirs[0],
+        check=True,
+        capture_output=True,
+    )
+    assert (dirs[0] / "tasks.yaml").read_text(encoding="utf-8") == new
+
+
+# --- one pending proposal per file -------------------------------------------------------------
+
+
+def test_a_second_pending_proposal_for_the_same_file_is_refused_and_names_the_blocker(dirs):
     svc = service(dirs)
+    first = svc.propose("t", "tasks.yaml", TASKS.replace("one", "uno"), "a")
+    with pytest.raises(ProposalError) as exc:
+        svc.propose("t", "tasks.yaml", TASKS.replace("two", "dos"), "b")
+    message = str(exc.value)
+    assert first.id in message and "pending" in message
+    assert "apply" in message and "discard" in message
+    assert svc.store.list() == [first]  # nothing new was filed
+
+
+def test_a_pending_proposal_on_another_file_does_not_block(dirs):
+    svc = service(dirs)
+    svc.propose("t", "tasks.yaml", TASKS.replace("one", "uno"), "a")
+    assert svc.propose("t", "hours.yaml", HOURS + HOURS, "b").file == "hours.yaml"
+
+
+def test_filing_the_identical_change_again_is_not_blocked_by_itself(dirs):
+    svc = service(dirs)
+    new = TASKS.replace("one", "uno")
+    assert svc.propose("t", "tasks.yaml", new, "a") == svc.propose("t", "tasks.yaml", new, "b")
+
+
+def test_once_the_first_is_applied_the_next_can_be_filed(dirs):
+    svc = service(dirs)
+    first = svc.propose("t", "tasks.yaml", TASKS.replace("one", "uno"), "a")
+    write_data(dirs, "tasks.yaml", TASKS.replace("one", "uno"))  # the user applied it
+    second = svc.propose("t", "tasks.yaml", TASKS.replace("one", "uno").replace("two", "dos"), "b")
+    assert second.id != first.id
+
+
+def test_a_stale_proposal_does_not_block(dirs):
+    svc = service(dirs)
+    svc.propose("t", "tasks.yaml", TASKS.replace("one", "uno"), "a")
+    write_data(dirs, "tasks.yaml", TASKS.replace("two", "zwei"))  # changed some other way
+    assert svc.propose("t", "tasks.yaml", TASKS.replace("two", "zwei") + "# x\n", "b")
+
+
+def test_a_discarded_proposal_stops_blocking(dirs):
+    svc = service(dirs)
+    first = svc.propose("t", "tasks.yaml", TASKS.replace("one", "uno"), "a")
+    assert svc.store.discard(first.id) is True
+    assert svc.propose("t", "tasks.yaml", TASKS.replace("two", "dos"), "b")
+
+
+def test_two_proposals_filed_at_the_same_moment_cannot_both_get_in(dirs):
+    from concurrent.futures import ThreadPoolExecutor
+
+    svc = service(dirs)
+
+    def attempt(replacement):
+        try:
+            return svc.propose("t", "tasks.yaml", TASKS.replace(*replacement), "r")
+        except ProposalError:
+            return None
+
+    for _ in range(5):
+        for p in svc.store.list():
+            svc.store.discard(p.id)
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(attempt, [("one", "uno"), ("two", "dos")]))
+        assert sorted(r is not None for r in results) == [False, True]
+        assert len(svc.store.list()) == 1
+
+
+def test_discard_removes_both_files_and_nothing_else(dirs):
+    svc = service(dirs)
+    p = svc.propose("t", "tasks.yaml", TASKS.replace("one", "uno"), "a")
+    before = tree_hash(dirs[0])
+    assert svc.store.discard(p.id) is True
+    assert list(svc.store.dir.iterdir()) == [] and tree_hash(dirs[0]) == before
+
+
+@pytest.mark.parametrize("bad", ["nope", "../data/tasks", "", "0123456789ab"])
+def test_discard_refuses_unknown_or_path_like_ids(dirs, bad):
+    svc = service(dirs)
+    svc.propose("t", "tasks.yaml", TASKS.replace("one", "uno"), "a")
+    assert svc.store.discard(bad) is False
+    assert (dirs[0] / "tasks.yaml").read_text(encoding="utf-8") == TASKS
+
+
+def test_store_lists_and_gets_proposals_newest_last(dirs):
+    svc = service(dirs, exclusive=False)
     a = svc.propose("t", "tasks.yaml", TASKS.replace("one", "uno"), "a")
     b = svc.propose("t", "tasks.yaml", TASKS.replace("two", "dos"), "b")
     store = svc.store

@@ -39,8 +39,11 @@ policy. `examples/acme-agency/` is a fully synthetic deployment.
 - Ask (real data): same with `--config private/bb.config.yaml`
 - Traces: `uv run opsdesk trace list|show <id> --config <config>`
 - Health check (read-only, counts and ids only, safe on real data): `uv run opsdesk doctor --config <config>`
-- Review proposed changes: `uv run opsdesk proposals list|show <id> --config <config>`
-  (there is deliberately no `apply`)
+- Review proposed changes: `uv run opsdesk proposals list|show|discard <id> --config <config>`
+  (there is deliberately no `apply`; `discard` only deletes the proposal files)
+- Record money received (the user's command, an agent can never do it):
+  `uv run opsdesk proposals confirm-payment [number] [--received YYYY-MM-DD] --config <config>`;
+  with no number it lists the expected payments. It files a proposal like any other.
 - Multi-line commit messages: write to a file and use `git commit -F <file>` (PowerShell 5.1
   mangles heredocs).
 
@@ -52,7 +55,7 @@ content), `tools/` (`registry.py`, read tools in `builtin.py`, propose-tier tool
 `policy.py` (policy config models: agents, risk tiers, rules), `gateway.py` (`PolicyGateway`,
 deny by default), `rules.py` (change-level rules on a diff), `proposals.py` (`ProposalService`,
 store, statuses), `yaml_edit.py` (line-level edits that leave every other byte alone),
-`doctor.py`, `tracing/`, `agent/` (llm boundary, loop, prompt, scripted test model), `app.py`,
+`confirm.py` (the human-only "payment received" proposal), `doctor.py`, `tracing/`, `agent/` (llm boundary, loop, prompt, scripted test model), `app.py`,
 `cli.py`, `config.py`.
 
 ## Status and plan
@@ -64,33 +67,43 @@ Phase 2 done: policy gateway and safe writes, verified live on the real KB.
 - **Gateway**: `PolicyGateway` enforces per-agent allowlists and risk tiers at execute time (not
   just in the tool list the model sees). The `execute` tier is hard-denied. No `policy:` in a
   config means the read-only default, never allow-all.
-- **Writes are proposals**: `propose_task_update` and `propose_payment_correction` build the new
-  file text from small structured arguments, check it with the real loader and the rules, and file
-  a diff plus patch in `proposals_dir` (kept outside the data folder). Notes are append-only
-  (`append_note`).
+- **Writes are proposals**: `propose_task_update`, `propose_task_updates` (up to 10 tasks in one
+  diff) and `propose_payment_correction` build the new file text from small structured arguments,
+  check it with the real loader and the rules, and file a diff plus patch in `proposals_dir` (kept
+  outside the data folder). Notes are append-only (`append_note`).
+- **One pending proposal per file**: while one is pending, a second for the same file is refused
+  with a message naming it (apply it, or `proposals discard`); the check and save are one locked
+  step because tool calls from one turn run on threads. Applied and stale proposals do not block.
 - **Rules** (enabled per file in the config): `confirmed-payments-settled`, `no-agent-receipts`
   (an agent may propose expected entries or reversals, never record money received),
-  `append-only`, `leads-manual-close`.
+  `closed-tasks-append-only` (a done task only accepts appended notes, per the real tasks file's
+  own header), `append-only`, `leads-manual-close`. `AGENT_ONLY_RULES` (`no-agent-receipts`) are
+  dropped for changes the user files through their own commands (`confirm-payment`).
+- **Receipts are human-only**: no agent tool confirms a payment. `opsdesk proposals
+  confirm-payment` is the user's command; it still only files a proposal.
 - **Editor** (`yaml_edit.py`): finds one entry by its lines and changes only the requested lines,
   then proves it by parsing both versions (all other entries identical; target differs only in the
   requested fields). Handles one-line flow entries and block entries; notes are extended in place
   for `|`/`>` blocks and for double-quoted wrapped prose (the real files' style); dates are
   quoted when the entry quotes its dates. Anything it cannot prove is refused ("edit it by hand").
-  Payment entries are written in the style of the file's last entry.
+  Payment entries are written in the style of the file's last entry. Entries can be addressed by
+  id or by position (`edit_entry_at`, for files with no ids).
+- **Diffs** are written by hand in `proposals.py` with `autojunk=False`: `difflib.unified_diff`
+  reports unchanged repeated lines (`amount: ...`) as changed in files over 200 lines.
 - **Statuses**: each proposal carries the hashes of the file before and after, so `proposals
   list|show` report `pending`, `applied`, `stale`, `unknown`, and flag `conflicts with <id>`.
 - **Verified**: scripted injection acceptance test (a fooled model cannot change the data, with a
   write guard), a seeded fuzz of the editor, live runs on the real KB (one task proposal, applied
   and undone byte-exact; a refused receipt).
 
-Known limits and follow-ups:
+Known limits:
 
-- Two proposals filed against the same file conflict (flagged, not merged): apply one, then re-ask.
-- Not built: a rule that closed tasks only accept an appended note (the real `tasks.yaml` header
-  says closed tasks are never edited silently); the agent can currently propose reopening one.
-- No tool exists to confirm an expected payment; adding one needs its own rule or a human-only path.
+- A deployment's policy must list new tools by name: after adding `propose_task_updates` and the
+  `closed-tasks-append-only` rule to the engine, a deployment's own config needs both lines.
+- Only one proposal per file at a time (by design): the user applies or discards before the next.
 - `no-prices-in-push` is specified but only becomes relevant with a Comms agent (phase 3).
 - A trailing comment on a one-line flow entry makes it non-editable (reported by `doctor`).
+- Only `payments.yaml` and `tasks.yaml` have propose tools; hours, leads and reminders are read-only.
 
 - **3 Multi-agent** (next): orchestrator + specialists (Finance, Planner, Comms, Infra), per-agent
   model setting; a local-LLM provider adapter fits here.

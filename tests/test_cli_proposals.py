@@ -13,7 +13,9 @@ def filed(tmp_path):
     data.mkdir()
     (data / "tasks.yaml").write_text(TASKS, encoding="utf-8")
     store = ProposalStore(tmp_path / "proposals")
-    service = ProposalService(data, store, Policy.read_only("main", ["x"]), editable={"tasks.yaml"})
+    service = ProposalService(
+        data, store, Policy.read_only("main", ["x"]), editable={"tasks.yaml"}, exclusive=False
+    )
     first = service.propose("propose_task_update", "tasks.yaml", TASKS.replace("one", "uno"), "fix")
     second = service.propose(
         "propose_task_update", "tasks.yaml", TASKS.replace("open", "done"), "x"
@@ -106,6 +108,23 @@ def test_the_config_flag_also_supplies_the_data_folder(filed, capsys):
     config.write_text("data_dir: data\nself_entity: {slug: me, profile: me.md}\n", encoding="utf-8")
     cli.main(["proposals", "show", "--config", str(config), first.id])
     assert "status:    pending" in capsys.readouterr().out
+
+
+def test_discard_removes_a_proposal_and_says_the_data_was_not_touched(filed, capsys):
+    store, first, second = filed
+    assert cli.main(["proposals", "discard", "--dir", str(store.dir), first.id]) == 0
+    assert "not touched" in capsys.readouterr().out
+    assert [p.id for p in store.list()] == [second.id]
+    assert (store.dir.parent / "data" / "tasks.yaml").read_text(encoding="utf-8") == TASKS
+
+
+def test_discard_accepts_a_unique_prefix_and_rejects_unknown_ids(filed, capsys):
+    store, first, second = filed
+    assert cli.main(["proposals", "discard", "--dir", str(store.dir), "zzzz"]) == 1
+    assert "no proposal" in capsys.readouterr().err
+    prefix = next(n for n in range(1, 13) if first.id[:n] != second.id[:n])
+    assert cli.main(["proposals", "discard", "--dir", str(store.dir), first.id[:prefix]]) == 0
+    assert len(store.list()) == 1
 
 
 def test_there_is_no_apply_command(filed):

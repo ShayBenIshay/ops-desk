@@ -61,10 +61,57 @@ def changed_lines(diff, sign):
     return [ln for ln in diff.splitlines() if ln.startswith(sign) and not ln.startswith(sign * 3)]
 
 
-def test_both_tools_are_in_the_propose_tier(world):
+def test_all_the_tools_are_in_the_propose_tier(world):
     _, _, _, registry = world
     assert {registry.get(n).risk for n in registry.names()} == {"propose"}
-    assert set(registry.names()) == {"propose_task_update", "propose_payment_correction"}
+    assert set(registry.names()) == {
+        "propose_task_update",
+        "propose_task_updates",
+        "propose_payment_correction",
+    }
+
+
+# --- the closed-task rule, through the tool ------------------------------------------------------
+
+
+@pytest.fixture()
+def strict_world(acme_config, tmp_path):
+    """Like `world`, with the deployment's closed-tasks rule switched on."""
+    data = tmp_path / "data"
+    shutil.copytree(acme_config.data_dir, data)
+    kb = YamlKb(data, acme_config.self_entity.slug, acme_config.self_entity.profile)
+    policy = {
+        **POLICY,
+        "rules": {**POLICY["rules"], "closed-tasks-append-only": {"files": ["tasks.yaml"]}},
+    }
+    service = ProposalService(
+        data,
+        ProposalStore(tmp_path / "proposals"),
+        Policy.model_validate(policy),
+        editable={"tasks.yaml", "payments.yaml"},
+    )
+    registry = ToolRegistry()
+    for tool in build_propose_tools(kb, service):
+        registry.register(tool)
+    return data, kb, service, registry
+
+
+def test_a_done_task_cannot_be_reopened_or_edited_but_can_get_a_note(strict_world):
+    _, _, service, registry = strict_world
+    reopen = call(
+        registry,
+        "propose_task_update",
+        {"task_id": "northwind-fitness-3", "status": "open", "rationale": "r"},
+    )
+    assert reopen.outcome == "error" and "closed-tasks-append-only" in reopen.error
+    assert "append" in reopen.error  # tells the model what it may do instead
+    assert service.store.list() == []
+    note = call(
+        registry,
+        "propose_task_update",
+        {"task_id": "northwind-fitness-3", "append_note": "Correction: x", "rationale": "r"},
+    )
+    assert note.ok, note.error
 
 
 # --- propose_task_update -----------------------------------------------------------------------
@@ -261,6 +308,81 @@ def test_an_applied_block_style_update_loads_and_keeps_every_other_task(block_wo
     assert tasks["blk-2"].status == "blocked" and "More." in tasks["blk-2"].notes
     assert tasks["blk-2"].notes.startswith("folded text")
     assert tasks["blk-1"].notes.startswith("PLAN: first")  # untouched neighbour
+
+
+# --- propose_task_updates: several tasks, one diff -----------------------------------------------
+
+
+def test_several_tasks_are_updated_in_one_proposal(world):
+    _, _, service, registry = world
+    result = call(
+        registry,
+        "propose_task_updates",
+        {
+            "updates": [
+                {"task_id": "brightside-bakery-1", "status": "in-progress"},
+                {"task_id": "harbor-legal-1", "append_note": "Asked the client."},
+                {"task_id": "oak-and-ivy-studio-1", "status": "blocked", "blocked_by": "design"},
+            ],
+            "rationale": "weekly triage",
+        },
+    )
+    assert result.ok, result.error
+    [stored] = service.store.list()
+    assert len(changed_lines(stored.diff, "-")) == 3 and len(changed_lines(stored.diff, "+")) == 3
+    assert stored.rationale == "weekly triage"
+
+
+@pytest.mark.parametrize(
+    "updates, fragment",
+    [
+        ([{"task_id": "nope-1", "status": "open"}], "Unknown task"),
+        (
+            [
+                {"task_id": "brightside-bakery-1", "status": "open"},
+                {"task_id": "brightside-bakery-1", "status": "blocked"},
+            ],
+            "once",
+        ),
+        ([{"task_id": "brightside-bakery-1", "status": "done"}], "done date"),
+        ([{"task_id": "brightside-bakery-1"}], "at least one"),
+    ],
+)
+def test_a_bad_item_rejects_the_whole_batch_and_says_which(world, updates, fragment):
+    _, _, service, registry = world
+    good = {"task_id": "harbor-legal-1", "status": "in-progress"}
+    result = call(registry, "propose_task_updates", {"updates": [good, *updates], "rationale": "r"})
+    assert result.outcome == "error" and fragment in result.error
+    assert service.store.list() == []
+
+
+def test_the_batch_size_is_bounded(world):
+    _, _, _, registry = world
+    assert (
+        call(registry, "propose_task_updates", {"updates": [], "rationale": "r"}).outcome == "error"
+    )
+    many = [{"task_id": f"t-{i}", "status": "open"} for i in range(11)]
+    assert (
+        call(registry, "propose_task_updates", {"updates": many, "rationale": "r"}).outcome
+        == "error"
+    )
+
+
+def test_a_second_proposal_on_the_same_file_is_refused_through_the_tools(world):
+    _, _, service, registry = world
+    first = call(
+        registry,
+        "propose_task_update",
+        {"task_id": "brightside-bakery-1", "status": "in-progress", "rationale": "r"},
+    )
+    second = call(
+        registry,
+        "propose_task_update",
+        {"task_id": "harbor-legal-1", "status": "in-progress", "rationale": "r"},
+    )
+    assert first.ok and second.outcome == "error"
+    assert first.data["proposal_id"] in second.error and "discard" in second.error
+    assert len(service.store.list()) == 1
 
 
 # --- propose_payment_correction ----------------------------------------------------------------

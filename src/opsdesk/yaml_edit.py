@@ -140,6 +140,10 @@ def _scalar(value: Any, date_quote: str = "") -> str:
     if isinstance(value, datetime.date):
         return f"{date_quote}{value.isoformat()}{date_quote}"
     if isinstance(value, str):
+        if date_quote and re.fullmatch(r"\d{4}-\d{2}(-\d{2})?", value):
+            return (
+                f"{date_quote}{value}{date_quote}"  # a date-like text in a file that quotes dates
+            )
         return flow_scalar(value)
     raise EditError("a value of an unsupported type was given")
 
@@ -147,7 +151,7 @@ def _scalar(value: Any, date_quote: str = "") -> str:
 def _date_quote(body: list[str], key_indent: int) -> str:
     """The quote character this entry puts around its dates (``"``, ``'`` or none), so a date we
     write looks like the ones already there."""
-    for key in ("created", "done"):
+    for key in ("created", "done", "date"):
         region = _find_key(body, key, key_indent)
         if region is None:
             continue
@@ -233,12 +237,40 @@ def edit_entry(
     no such entry. ``sets`` replaces scalar fields; ``append_note`` adds a paragraph to ``notes``
     without touching what is already there."""
     lines = text.splitlines(keepends=True)
-    found = _matching(lines, id_key, wanted)
+    spans = entry_spans(lines)
+    found = [
+        i for i, s in enumerate(spans) if s.entry is not None and s.entry.get(id_key) == wanted
+    ]
     if not found:
         return None
     if len(found) > 1:
         raise EditError("more than one entry has that id; the file needs checking")
-    span = found[0]
+    return _edit_at(text, lines, spans, found[0], sets, append_note)
+
+
+def edit_entry_at(
+    text: str, number: int, sets: dict[str, Any], append_note: str | None = None
+) -> str | None:
+    """Like ``edit_entry`` for files whose entries have no id: the entry is the ``number``-th
+    one in the list (1-based). Returns None if the file has no such entry."""
+    lines = text.splitlines(keepends=True)
+    spans = entry_spans(lines)
+    if not 1 <= number <= len(spans):
+        return None
+    return _edit_at(text, lines, spans, number - 1, sets, append_note)
+
+
+def _edit_at(
+    text: str,
+    lines: list[str],
+    spans: list[Span],
+    index: int,
+    sets: dict[str, Any],
+    append_note: str | None,
+) -> str:
+    span = spans[index]
+    if span.entry is None:
+        raise EditError(_UNSUPPORTED)
     if append_note is not None:
         append_note = append_note.replace("\r\n", "\n").strip("\n")
         if not append_note.strip():
@@ -254,7 +286,7 @@ def edit_entry(
         raise EditError(_UNSUPPORTED)
 
     new_text = "".join(new_lines)
-    _verify(text, new_text, id_key, wanted, sets, append_note)
+    _verify(text, new_text, index, sets, append_note)
     return new_text
 
 
@@ -426,22 +458,25 @@ def _same(expected: Any, actual: Any) -> bool:
 def _verify(
     old_text: str,
     new_text: str,
-    id_key: str,
-    wanted: str,
+    target: int,
     sets: dict[str, Any],
     note: str | None,
 ) -> None:
+    """The edited entry (the ``target``-th in the list) differs only in the requested fields, and
+    every other entry is identical."""
     try:
         old, new = yaml.safe_load(old_text), yaml.safe_load(new_text)
     except yaml.YAMLError as exc:
         raise EditError(_UNPROVEN) from exc
     if not (isinstance(old, list) and isinstance(new, list) and len(old) == len(new)):
         raise EditError(_UNPROVEN)
-    for before, after in zip(old, new, strict=True):
-        if not (isinstance(before, dict) and before.get(id_key) == wanted):
+    for position, (before, after) in enumerate(zip(old, new, strict=True)):
+        if position != target:
             if before != after:
                 raise EditError(_UNPROVEN)
             continue
+        if not isinstance(before, dict):
+            raise EditError(_UNPROVEN)
         if not isinstance(after, dict) or not set(before) <= set(after):
             raise EditError(_UNPROVEN)
         for key in set(before) | set(after):

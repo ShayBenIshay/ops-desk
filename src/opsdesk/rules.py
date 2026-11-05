@@ -88,6 +88,33 @@ def _no_agent_receipts(old: str, new: str) -> str | None:
     return None
 
 
+def _closed_tasks_append_only(old: str, new: str) -> str | None:
+    """A task that is already done is history: nothing about it may change except that more text
+    is added to the end of its notes. Closing an open task, and adding new tasks, are free."""
+    after = {e.get("id"): e for e in _entries(new) if isinstance(e, dict) and "id" in e}
+    changed = 0
+    for entry in _entries(old):
+        if not (isinstance(entry, dict) and entry.get("status") == "done" and "id" in entry):
+            continue
+        current = after.get(entry["id"])
+        if current is None:
+            changed += 1
+            continue
+        before_notes = str(entry.get("notes") or "")
+        after_notes = str(current.get("notes") or "")
+        others_same = {k: v for k, v in entry.items() if k != "notes"} == {
+            k: v for k, v in current.items() if k != "notes"
+        }
+        if not others_same or not after_notes.startswith(before_notes.rstrip()):
+            changed += 1
+    if changed:
+        return (
+            f"{changed} closed task(s) would be changed; a closed task is history, so correct it "
+            "by appending a note instead"
+        )
+    return None
+
+
 def _append_only(old: str, new: str) -> str | None:
     if new.startswith(old):
         return None
@@ -117,9 +144,15 @@ def _leads_manual_close(old: str, new: str) -> str | None:
 RULES: dict[str, Callable[[str, str], str | None]] = {
     "confirmed-payments-settled": _confirmed_payments_settled,
     "no-agent-receipts": _no_agent_receipts,
+    "closed-tasks-append-only": _closed_tasks_append_only,
     "append-only": _append_only,
     "leads-manual-close": _leads_manual_close,
 }
+
+
+# Rules that restrain agents, not the user. A change the user files through their own commands
+# (for example confirming a payment) is checked against every rule except these.
+AGENT_ONLY_RULES = frozenset({"no-agent-receipts"})
 
 
 def check_rules(policy: Policy, file: str, old: str, new: str) -> list[Violation]:

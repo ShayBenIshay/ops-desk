@@ -20,10 +20,12 @@ policy:
         - compute_balance
         - hours_summary
         - propose_task_update
+        - propose_task_updates
         - propose_payment_correction
   # Acme's house rules, enforced on every proposed change.
   rules:
     confirmed-payments-settled: {files: [payments.yaml]}   # correct by appending, never edit
     no-agent-receipts: {files: [payments.yaml]}            # recording money received is manual
-    append-only: {files: [hours.yaml]}                   # the hours log only grows
+    closed-tasks-append-only: {files: [tasks.yaml]}        # done tasks are history: notes only
+    append-only: {files: [hours.yaml]}                 # the hours log only grows
     leads-manual-close: {files: [leads.yaml]}              # closing a lead is a human decision

@@ -9,7 +9,7 @@ from opsdesk.config import Config
 from opsdesk.gateway import Gateway, PolicyGateway
 from opsdesk.policy import Policy
 from opsdesk.proposals import ProposalService, ProposalStore
-from opsdesk.rules import RULES
+from opsdesk.rules import AGENT_ONLY_RULES, RULES
 from opsdesk.tools.builtin import build_tools
 from opsdesk.tools.propose import PAYMENTS_FILE, TASKS_FILE, build_propose_tools
 from opsdesk.tools.registry import ToolRegistry
@@ -62,6 +62,22 @@ def build_agent(config: Config, llm: LLM | None = None, gateway: Gateway | None 
             # The model is only shown what it may call; the gateway still enforces at execute.
             allowed_tools=set(policy.agents[AGENT_NAME].tools),
         ),
+    )
+
+
+def human_service(config: Config) -> ProposalService:
+    """A proposal service for changes the *user* asks for through their own commands. It applies
+    the deployment's rules except the agent-only ones (see ``AGENT_ONLY_RULES``)."""
+    if config.policy is None:
+        policy = Policy.read_only(AGENT_NAME, [])
+    else:
+        rules = {n: r for n, r in config.policy.rules.items() if n not in AGENT_ONLY_RULES}
+        policy = config.policy.model_copy(update={"rules": rules})
+    return ProposalService(
+        config.data_dir,
+        ProposalStore(config.proposals_dir),
+        policy,
+        editable={PAYMENTS_FILE},
     )
 
 

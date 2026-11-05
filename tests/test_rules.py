@@ -36,7 +36,68 @@ def test_every_rule_name_in_the_registry_is_checked_below():
         "no-agent-receipts",
         "append-only",
         "leads-manual-close",
+        "closed-tasks-append-only",
     }
+
+
+# --- closed-tasks-append-only ------------------------------------------------------------------
+
+TASKS = (
+    '- id: t-1\n  title: "Open one"\n  status: open\n  notes: "first note"\n  done: null\n\n'
+    '- id: t-2\n  title: "Closed one"\n  status: done\n  notes: "settled work"\n'
+    '  done: "2026-09-10"\n\n'
+    "- id: t-3\n  title: Another open\n  status: in-progress\n"
+)
+
+
+def closed_rule(new, old=TASKS):
+    return run("closed-tasks-append-only", "tasks.yaml", old, new)
+
+
+def test_appending_to_a_closed_tasks_notes_is_allowed():
+    new = TASKS.replace('notes: "settled work"', 'notes: "settled work\n\n    Correction: x"')
+    assert closed_rule(new) == []
+
+
+def test_a_closed_task_with_no_notes_may_gain_some():
+    old = TASKS.replace('  notes: "settled work"\n', "")
+    new = old.replace('  done: "2026-09-10"', '  notes: "added"\n  done: "2026-09-10"')
+    assert closed_rule(new, old) == []
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        ("status: done", "status: open"),  # reopening
+        ('title: "Closed one"', 'title: "Renamed"'),
+        ('done: "2026-09-10"', 'done: "2026-09-11"'),
+        ('notes: "settled work"', 'notes: "rewritten"'),  # not an append
+        ('notes: "settled work"', 'notes: "settled"'),  # a truncation is not an append either
+    ],
+)
+def test_changing_anything_else_on_a_closed_task_is_rejected_without_echoing_values(change):
+    new = TASKS.replace(*change)
+    [v] = closed_rule(new)
+    assert v.rule == "closed-tasks-append-only" and "note" in v.reason
+    for value in ("Renamed", "rewritten", "2026-09-11"):
+        assert value not in v.reason
+
+
+def test_deleting_a_closed_task_is_rejected():
+    start = TASKS.index("- id: t-2")
+    end = TASKS.index("- id: t-3")
+    assert len(closed_rule(TASKS[:start] + TASKS[end:])) == 1
+
+
+def test_open_tasks_may_change_freely_and_be_closed():
+    assert closed_rule(TASKS.replace("status: open", "status: done")) == []
+    assert closed_rule(TASKS.replace("Open one", "New title")) == []
+    assert closed_rule(TASKS.replace("status: in-progress", "status: blocked")) == []
+
+
+def test_a_new_task_may_be_added_already_closed():
+    new = TASKS + "\n- id: t-4\n  title: New\n  status: done\n"
+    assert closed_rule(new) == []
 
 
 # --- no-agent-receipts -------------------------------------------------------------------------

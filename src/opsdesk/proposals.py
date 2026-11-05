@@ -10,6 +10,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import re
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -67,6 +68,18 @@ class ProposalStore:
             return None
         return Proposal.model_validate_json(path.read_text(encoding="utf-8"))
 
+    def discard(self, proposal_id: str) -> bool:
+        """Delete one proposal's two files from the proposals folder (never anything else).
+        Returns False if there is no such proposal."""
+        if not _ID.match(proposal_id):
+            return False
+        record = self.dir / f"{proposal_id}.json"
+        if not record.is_file():
+            return False
+        record.unlink()
+        (self.dir / f"{proposal_id}.patch").unlink(missing_ok=True)
+        return True
+
     def list(self) -> list[Proposal]:
         if not self.dir.is_dir():
             return []
@@ -85,10 +98,15 @@ class ProposalService:
         policy: Policy,
         editable: set[str],
         now: Callable[[], datetime] | None = None,
+        exclusive: bool = True,
     ) -> None:
+        """``exclusive``: refuse a new proposal for a file while another is still pending (the
+        two would conflict). Always on in the app; tests of conflict reporting turn it off."""
         data, out = Path(data_dir).resolve(), store.dir.resolve()
         if out == data or data in out.parents:
             raise ValueError("the proposals folder must not be inside the data folder")
+        self._exclusive = exclusive
+        self._lock = threading.Lock()
         self._data_dir = data
         self.store = store
         self._policy = policy
@@ -114,8 +132,6 @@ class ProposalService:
 
         diff = _unified_diff(file, old_text, new_text)
         proposal_id = _sha(f"{file}\0{diff}")[:12]
-        if (existing := self.store.get(proposal_id)) is not None:
-            return existing  # the same change again: keep the first filing as it was
         proposal = Proposal(
             id=proposal_id,
             tool=tool,
@@ -127,8 +143,26 @@ class ProposalService:
             base_sha256=_sha(old_text),
             result_sha256=_sha(new_text),
         )
-        self.store.save(proposal)
+        # Tool calls from one assistant turn run on several threads: the check and the save must
+        # be one step, or two proposals could both pass the check and then conflict.
+        with self._lock:
+            if (existing := self.store.get(proposal_id)) is not None:
+                return existing  # the same change again: keep the first filing as it was
+            if self._exclusive and (blockers := self._pending_for(file)):
+                raise ProposalError(
+                    f"{file} already has a pending proposal ({', '.join(blockers)}). Ask the user "
+                    "to apply it with the commands `opsdesk proposals show` prints, or to discard "
+                    f"it with `opsdesk proposals discard {blockers[0]}`, before proposing another "
+                    "change to this file."
+                )
+            self.store.save(proposal)
         return proposal
+
+    def _pending_for(self, file: str) -> list[str]:
+        """Ids of proposals for ``file`` that would still apply (so a new one would conflict)."""
+        mine = [p for p in self.store.list() if p.file == file]
+        status = proposal_statuses(mine, self._data_dir)
+        return [p.id for p in mine if status[p.id].startswith("pending")]
 
 
 def proposal_statuses(proposals: list[Proposal], data_dir: Path | None) -> dict[str, str]:
@@ -177,13 +211,33 @@ def _require_yaml_list(text: str) -> None:
         raise ProposalError("the new content must be a YAML list of entries")
 
 
+def _hunk_range(start: int, stop: int) -> str:
+    """The ``-a,b`` / ``+a,b`` range text of a unified-diff hunk header."""
+    length = stop - start
+    if length == 1:
+        return f"{start + 1}"
+    return f"{start + (1 if length else 0)},{length}"
+
+
 def _unified_diff(file: str, old: str, new: str) -> str:
-    lines = difflib.unified_diff(
-        old.splitlines(keepends=True),
-        new.splitlines(keepends=True),
-        fromfile=f"a/{file}",
-        tofile=f"b/{file}",
-    )
+    """A unified diff that git can apply. Written out by hand because ``difflib.unified_diff``
+    cannot turn off SequenceMatcher's "autojunk": in a file over 200 lines it ignores any line
+    that repeats a lot (``amount: ...``, ``confirmed: false``), then reports unchanged copies of
+    such lines as removed and re-added, which makes a reviewer think they changed."""
+    a, b = old.splitlines(keepends=True), new.splitlines(keepends=True)
+    lines = [f"--- a/{file}\n", f"+++ b/{file}\n"]
+    matcher = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    for group in matcher.get_grouped_opcodes(3):
+        first, last = group[0], group[-1]
+        lines.append(f"@@ -{_hunk_range(first[1], last[2])} +{_hunk_range(first[3], last[4])} @@\n")
+        for tag, i1, i2, j1, j2 in group:
+            if tag == "equal":
+                lines.extend(" " + ln for ln in a[i1:i2])
+                continue
+            if tag in ("replace", "delete"):
+                lines.extend("-" + ln for ln in a[i1:i2])
+            if tag in ("replace", "insert"):
+                lines.extend("+" + ln for ln in b[j1:j2])
     out = []
     for line in lines:
         out.append(line)

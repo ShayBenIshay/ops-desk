@@ -31,7 +31,11 @@ def test_no_policy_means_read_only_and_hides_the_propose_tools(acme_config, tmp_
     registry = agent.registry
     read_tools = {n for n in registry.names() if registry.get(n).risk == "read"}
     propose_tools = {n for n in registry.names() if registry.get(n).risk == "propose"}
-    assert propose_tools == {"propose_task_update", "propose_payment_correction"}
+    assert propose_tools == {
+        "propose_task_update",
+        "propose_task_updates",
+        "propose_payment_correction",
+    }
     assert agent.config.allowed_tools == read_tools
     for name in propose_tools:
         result = registry.execute(name, {}, agent="main", gateway=agent.gateway)
