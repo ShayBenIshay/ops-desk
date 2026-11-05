@@ -18,8 +18,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ValidationError
 
 from opsdesk.gateway import Decision, Gateway
+from opsdesk.policy import Risk
 
-Risk = Literal["read", "propose", "execute"]
 Outcome = Literal["ok", "error", "denied", "timeout"]
 
 

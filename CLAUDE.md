@@ -1,0 +1,115 @@
+# CLAUDE.md - ops-desk
+
+A multi-agent "back-office desk" built on the plain Claude API, as a learning and portfolio
+project. It practises: a hand-written tool-calling layer, multi-agent orchestration, observability
+(traces with latency/tokens/cost, alerts), and safe agent actions (per-agent tool restriction,
+risk tiers, approval). The engine is business-agnostic; a deployment supplies data, config and
+policy. `examples/acme-agency/` is a fully synthetic deployment.
+
+## Working rules
+
+- **Present a design before coding** each phase, then build in small verified steps (tests first
+  for anything that guards money, policy or privacy).
+- **Never push or create a remote** unless the user asks in that moment. Commit only when asked.
+- **This repo is public-shaped.** No real client names, amounts, keys or paths in tracked files.
+  Tests and examples use the synthetic Acme data only. Real-data config lives in `private/`
+  (gitignored) and traces in `private/traces`, filed proposals in `private/proposals`.
+- **Never read, print or write `.env`** (holds the API key) or the contents of `private/`.
+  Live runs load the key through `uv run --env-file .env`.
+- **The engine never writes to the deployment's data folder.** Agents only file proposals (diffs);
+  the user applies them. Do not edit files in the data folder either. Local checks of real data
+  must print counts, ids, key names and statuses only, never record contents or notes. When
+  writing such a check, allow-list what may be printed (see `doctor.py`): a pattern that prints
+  "whatever looks like a field name" leaks text from inside notes.
+- Real client data reaches the API on live runs. Keep live trials small and say so.
+- Money is `Decimal` + currency, never float; mixed currencies are never summed or converted.
+  Figures the model reports come from tools, not from its own arithmetic.
+- Error messages must name fields and reasons but never echo data values.
+- **Apply patches with `git -c core.autocrlf=false apply`, never plain `git apply`.** With
+  `core.autocrlf=true` (the Windows default) a plain apply rewrites the whole file's line endings,
+  so apply + undo does not restore the original bytes. `proposals show` prints the safe commands.
+
+## Commands (Windows / PowerShell)
+
+`uv` was installed with winget; in a fresh shell tool call refresh PATH first:
+`$env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ';' + [Environment]::GetEnvironmentVariable('Path','Machine')`
+
+- Tests: `uv run pytest -q`   Lint/format: `uv run ruff check` / `uv run ruff format`
+- Ask (synthetic): `uv run --env-file .env opsdesk ask --config examples/acme-agency/ops-desk.config.yaml --trace "..."`
+- Ask (real data): same with `--config private/bb.config.yaml`
+- Traces: `uv run opsdesk trace list|show <id> --config <config>`
+- Health check (read-only, counts and ids only, safe on real data): `uv run opsdesk doctor --config <config>`
+- Review proposed changes: `uv run opsdesk proposals list|show <id> --config <config>`
+  (there is deliberately no `apply`)
+- Multi-line commit messages: write to a file and use `git commit -F <file>` (PowerShell 5.1
+  mangles heredocs).
+
+## Layout
+
+`src/opsdesk/`: `domain/` (money, partial dates, Owner = client | self entity, models, calc),
+`adapters/yaml_kb/` (reads BusinessBrain-style files; `validate_text` runs the loader over proposed
+content), `tools/` (`registry.py`, read tools in `builtin.py`, propose-tier tools in `propose.py`),
+`policy.py` (policy config models: agents, risk tiers, rules), `gateway.py` (`PolicyGateway`,
+deny by default), `rules.py` (change-level rules on a diff), `proposals.py` (`ProposalService`,
+store, statuses), `yaml_edit.py` (line-level edits that leave every other byte alone),
+`doctor.py`, `tracing/`, `agent/` (llm boundary, loop, prompt, scripted test model), `app.py`,
+`cli.py`, `config.py`.
+
+## Status and plan
+
+Phase 1 done: tools, tracing, agent loop, verified live against the API and a real KB (read-only).
+
+Phase 2 done: policy gateway and safe writes, verified live on the real KB.
+
+- **Gateway**: `PolicyGateway` enforces per-agent allowlists and risk tiers at execute time (not
+  just in the tool list the model sees). The `execute` tier is hard-denied. No `policy:` in a
+  config means the read-only default, never allow-all.
+- **Writes are proposals**: `propose_task_update` and `propose_payment_correction` build the new
+  file text from small structured arguments, check it with the real loader and the rules, and file
+  a diff plus patch in `proposals_dir` (kept outside the data folder). Notes are append-only
+  (`append_note`).
+- **Rules** (enabled per file in the config): `confirmed-payments-settled`, `no-agent-receipts`
+  (an agent may propose expected entries or reversals, never record money received),
+  `append-only`, `leads-manual-close`.
+- **Editor** (`yaml_edit.py`): finds one entry by its lines and changes only the requested lines,
+  then proves it by parsing both versions (all other entries identical; target differs only in the
+  requested fields). Handles one-line flow entries and block entries; notes are extended in place
+  for `|`/`>` blocks and for double-quoted wrapped prose (the real files' style); dates are
+  quoted when the entry quotes its dates. Anything it cannot prove is refused ("edit it by hand").
+  Payment entries are written in the style of the file's last entry.
+- **Statuses**: each proposal carries the hashes of the file before and after, so `proposals
+  list|show` report `pending`, `applied`, `stale`, `unknown`, and flag `conflicts with <id>`.
+- **Verified**: scripted injection acceptance test (a fooled model cannot change the data, with a
+  write guard), a seeded fuzz of the editor, live runs on the real KB (one task proposal, applied
+  and undone byte-exact; a refused receipt).
+
+Known limits and follow-ups:
+
+- Two proposals filed against the same file conflict (flagged, not merged): apply one, then re-ask.
+- Not built: a rule that closed tasks only accept an appended note (the real `tasks.yaml` header
+  says closed tasks are never edited silently); the agent can currently propose reopening one.
+- No tool exists to confirm an expected payment; adding one needs its own rule or a human-only path.
+- `no-prices-in-push` is specified but only becomes relevant with a Comms agent (phase 3).
+- A trailing comment on a one-line flow entry makes it non-editable (reported by `doctor`).
+
+- **3 Multi-agent** (next): orchestrator + specialists (Finance, Planner, Comms, Infra), per-agent
+  model setting; a local-LLM provider adapter fits here.
+- **4 Monitoring**: alerts via the existing Telegram notifier (cost, errors, denials, latency),
+  small dashboard.
+- **5 Hardening**: prompt-injection tests (a string is planted in Acme `clients/juniper-cafe.md`)
+  and an eval harness.
+- **6 Stretch**: tenant-scoped customer-facing agent.
+
+### Phase 3 starting notes
+
+- Policy is already keyed by agent name and `Gateway.check(agent, tool, args)` already receives
+  it. What is still single-agent: `AGENT_NAME = "main"` in `app.py`, `resolve_policy` requiring a
+  `main` entry, and one `AgentSettings` (model, effort) in the config. Give each specialist its own
+  policy entry (narrow allowlist and `max_risk`) and its own model setting.
+- The orchestrator should have no write tools at all. Specialists hand back proposals; the trace
+  should carry the agent name on every span so denials and cost can be attributed.
+- `ProposalService` and the rules are shared and file-based, so several agents can use them, but
+  proposals on the same file conflict: consider one proposing agent per file.
+- Keep the model-facing contract: a tool never raises, failures are readable messages, and error
+  text names fields and reasons, never data values.
+- Parked ideas: `days_from_today` field on reminders; did-you-mean in unknown-client errors.

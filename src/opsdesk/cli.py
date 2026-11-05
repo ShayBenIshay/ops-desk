@@ -1,4 +1,4 @@
-"""Command line entry point: `opsdesk ask` and `opsdesk trace list|show`."""
+"""Command line entry point: `opsdesk ask`, and `trace` / `proposals` with `list|show`."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ from pathlib import Path
 
 from opsdesk.app import build_agent, make_llm
 from opsdesk.config import load_config
+from opsdesk.doctor import run_doctor
+from opsdesk.proposals import ProposalStore, proposal_statuses
 from opsdesk.tracing.sinks import read_events
 from opsdesk.tracing.view import list_traces, render_tree, resolve_trace_id
 
@@ -86,6 +88,82 @@ def _cmd_trace_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def _proposals_dir(args: argparse.Namespace) -> Path:
+    if args.dir:
+        return Path(args.dir)
+    if args.config:
+        return load_config(args.config).proposals_dir
+    return Path(os.environ.get("OPSDESK_PROPOSALS_DIR", "proposals"))
+
+
+def _data_dir(args: argparse.Namespace) -> Path | None:
+    """Where the data lives, if known; it only lets us compare, nothing here writes to it."""
+    if args.data_dir:
+        return Path(args.data_dir)
+    if args.config:
+        return load_config(args.config).data_dir
+    return None
+
+
+def _cmd_proposals_list(args: argparse.Namespace) -> int:
+    proposals = ProposalStore(_proposals_dir(args)).list()
+    if not proposals:
+        print("no proposals filed")
+        return 0
+    status = proposal_statuses(proposals, _data_dir(args))
+    for p in proposals:
+        print(
+            f"{p.id}  {p.created[:19]}  {p.file:<14}  {status[p.id]:<34}  "
+            f"{p.tool}  {p.rationale[:50]}"
+        )
+    return 0
+
+
+def _cmd_proposals_show(args: argparse.Namespace) -> int:
+    store = ProposalStore(_proposals_dir(args))
+    matches = [p for p in store.list() if p.id.startswith(args.proposal_id)]
+    if not matches:
+        print(f"error: no proposal matches '{args.proposal_id}'", file=sys.stderr)
+        return 1
+    if len(matches) > 1:
+        print(f"error: '{args.proposal_id}' is ambiguous ({len(matches)} matches)", file=sys.stderr)
+        return 1
+    [p] = matches
+    status = proposal_statuses(store.list(), _data_dir(args))[p.id]
+    print(f"proposal {p.id}  ({p.created})\nfile:      {p.file}\nvia:       {p.tool}")
+    print(f"status:    {status}")
+    print(f"checked:   {', '.join(p.rules_checked) or 'no rules configured for this file'}")
+    print(f"rationale: {p.rationale}\n")
+    print(p.diff)
+    patch = store.dir / f"{p.id}.patch"
+    data = _data_dir(args)
+    # core.autocrlf=false: with it on (the Windows default), a plain `git apply` rewrites the
+    # whole file's line endings, so apply and undo would not give back the original bytes.
+    git = (
+        f'git -C "{data}" -c core.autocrlf=false apply'
+        if data
+        else "git -c core.autocrlf=false apply"
+    )
+    where = "" if data else " (run it from the data folder)"
+    print(
+        "NOT applied. The agent cannot change your data; this is a diff for you to review.\n"
+        f'Check it first (changes nothing){where}:\n  {git} --check "{patch}"\n'
+        f'Apply it:\n  {git} "{patch}"\n'
+        f'Undo it:\n  {git} -R "{patch}"'
+    )
+    return 0
+
+
+def _cmd_doctor(args: argparse.Namespace) -> int:
+    config_path = args.config or os.environ.get("OPSDESK_CONFIG")
+    if not config_path:
+        print("error: pass --config or set OPSDESK_CONFIG", file=sys.stderr)
+        return 1
+    lines, ok = run_doctor(load_config(config_path))
+    print("\n".join(lines))
+    return 0 if ok else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="opsdesk")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -114,6 +192,32 @@ def build_parser() -> argparse.ArgumentParser:
     add_location(show)
     show.add_argument("trace_id", help="a trace id or any unique prefix of one")
     show.set_defaults(func=_cmd_trace_show)
+
+    doctor = sub.add_parser(
+        "doctor", help="read-only health check of a deployment (counts and ids only)"
+    )
+    doctor.add_argument("--config", help="deployment config file (or set $OPSDESK_CONFIG)")
+    doctor.set_defaults(func=_cmd_doctor)
+
+    proposals = sub.add_parser("proposals", help="review changes the agent has proposed")
+    proposals_sub = proposals.add_subparsers(dest="proposals_command", required=True)
+    # Deliberately no `apply`: the engine never changes the data. The user applies the diff.
+
+    def add_proposals_location(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--dir", help="proposals directory (default: $OPSDESK_PROPOSALS_DIR)")
+        p.add_argument("--config", help="deployment config file; its proposals_dir is used")
+        p.add_argument(
+            "--data-dir", help="data folder, to show whether each proposal still applies"
+        )
+
+    p_list = proposals_sub.add_parser("list", help="proposals filed so far")
+    add_proposals_location(p_list)
+    p_list.set_defaults(func=_cmd_proposals_list)
+
+    p_show = proposals_sub.add_parser("show", help="print one proposal and its diff")
+    add_proposals_location(p_show)
+    p_show.add_argument("proposal_id", help="a proposal id or any unique prefix of one")
+    p_show.set_defaults(func=_cmd_proposals_show)
     return parser
 
 

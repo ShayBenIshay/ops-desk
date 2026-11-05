@@ -16,6 +16,9 @@ dist/
 traces/
 *.trace.jsonl
 
+# Runtime output: filed proposals are diffs of real data
+proposals/
+
 # Private deployment config / data must never live in this repo
 ops-desk.config.local.yaml
 private/

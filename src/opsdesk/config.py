@@ -9,6 +9,7 @@ import yaml
 from pydantic import BaseModel
 
 from opsdesk.agent.llm import Effort
+from opsdesk.policy import Policy
 from opsdesk.tracing.events import ArgsMode
 
 
@@ -36,7 +37,11 @@ class Config(BaseModel):
     self_entity: SelfEntityConfig
     agent: AgentSettings = AgentSettings()
     trace: TraceConfig = TraceConfig()
+    # Where proposed diffs are filed. Must be outside data_dir: agents never write to the data.
+    proposals_dir: Path = Path("proposals")
     pricing_file: Path | None = None  # overrides the price table shipped with the package
+    # None means "not configured": the app falls back to the read-only default, never allow-all.
+    policy: Policy | None = None
 
 
 def load_config(path: Path | str) -> Config:
@@ -52,6 +57,7 @@ def load_config(path: Path | str) -> Config:
         update={
             "data_dir": resolve(config.data_dir),
             "trace": config.trace.model_copy(update={"dir": resolve(config.trace.dir)}),
+            "proposals_dir": resolve(config.proposals_dir),
             "pricing_file": resolve(config.pricing_file) if config.pricing_file else None,
         }
     )

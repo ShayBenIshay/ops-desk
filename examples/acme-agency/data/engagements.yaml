@@ -80,7 +80,7 @@
     - {date: 2026-02, event: started, note: "Yearly hosting plan, exact day not recorded."}
 
 # Fixed 12-month retainer (10% term discount) with hourly work paid on top and recorded under
-# the same engagement: "paid" exceeds the fixed total (the be-the-way pattern in real data).
+# the same engagement: "paid" exceeds the fixed total (a pattern seen in real data).
 - id: lakeside-yoga
   client_ref: lakeside-yoga
   offer_ref: bespoke

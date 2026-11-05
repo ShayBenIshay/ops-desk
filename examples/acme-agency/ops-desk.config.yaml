@@ -1,5 +1,29 @@
 # Deployment config for the synthetic Acme Agency demo.
 data_dir: data
+proposals_dir: proposals   # diffs the agent files for review; kept outside data_dir
 self_entity:
   slug: acme-internal      # value used in client_ref/owner to mean "the business itself"
   profile: acme-internal.md
+
+# Who may call what. Writes are only ever proposals (propose tier): the user applies the diff.
+policy:
+  agents:
+    main:
+      max_risk: propose
+      tools:
+        - list_clients
+        - get_client
+        - list_tasks
+        - list_reminders
+        - get_engagements
+        - list_payments
+        - compute_balance
+        - hours_summary
+        - propose_task_update
+        - propose_payment_correction
+  # Acme's house rules, enforced on every proposed change.
+  rules:
+    confirmed-payments-settled: {files: [payments.yaml]}   # correct by appending, never edit
+    no-agent-receipts: {files: [payments.yaml]}            # recording money received is manual
+    append-only: {files: [hours.yaml]}                   # the hours log only grows
+    leads-manual-close: {files: [leads.yaml]}              # closing a lead is a human decision

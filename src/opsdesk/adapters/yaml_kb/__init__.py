@@ -73,7 +73,26 @@ class YamlKb:
         path = self.root / filename
         if not path.exists():
             return []
-        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or []
+        return self._parse_rows(filename, path.read_text(encoding="utf-8"), model, prepare)
+
+    def validate_text(self, filename: str, text: str) -> None:
+        """Run the loader's own parsing over proposed file content; raises DataError if it would
+        not load. The message names the file, entry and fields, never values."""
+        if filename == "tasks.yaml":
+            self._parse_rows(filename, text, Task, self._either("client_ref"))
+        elif filename == "payments.yaml":
+            self._parse_rows(filename, text, Payment, self._client_only)
+        else:
+            raise DataError(f"{filename}: no loader to validate this file")
+
+    def _parse_rows(
+        self,
+        filename: str,
+        text: str,
+        model: type[T],
+        prepare: Callable[[dict[str, Any]], dict[str, Any]],
+    ) -> list[T]:
+        raw = yaml.safe_load(text) or []
         if not isinstance(raw, list):
             raise DataError(f"{filename}: expected a top-level list")
         out: list[T] = []

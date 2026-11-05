@@ -170,7 +170,7 @@ def test_compute_balance_shows_exactly_which_payments_it_counted(registry):
 
 
 def test_overpaid_balance_is_flagged_as_unreliable_not_reported_as_overpayment(registry):
-    # The be-the-way pattern: hourly work paid under a fixed-term retainer engagement.
+    # The overpaid pattern: hourly work paid under a fixed-term retainer engagement.
     r = run(registry, "compute_balance", engagement_id="lakeside-yoga")
     assert r.ok
     assert (r.data["billed"], r.data["paid"], r.data["outstanding"]) == (
