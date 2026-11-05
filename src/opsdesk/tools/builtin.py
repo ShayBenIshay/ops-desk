@@ -136,8 +136,8 @@ def _reminder(kb: DataSource, r: Reminder) -> dict[str, Any]:
     return {
         "subject": r.subject,
         "owner": owner_label(r.owner, kb.self_slug),
-        "due": str(r.due),
-        "exact_day": r.due.is_exact,  # month-level items are due "sometime in" the month
+        "due": str(r.due) if r.due else None,  # None = undated, no deadline
+        "exact_day": bool(r.due and r.due.is_exact),  # month-level: due "sometime in" the month
         "time": r.time,
         "note": r.note,
         "done": r.done,
@@ -207,8 +207,13 @@ def build_tools(kb: DataSource) -> list[Tool]:
         reminders = kb.reminders(owner=owner, include_done=args.include_done)
         if args.due_on_or_before:
             bound = _upper_key(PartialDate.parse(args.due_on_or_before))
-            reminders = [r for r in reminders if r.due.sort_key() <= bound]
-        return [_reminder(kb, r) for r in sorted(reminders, key=lambda r: r.due.sort_key())]
+            # Undated reminders have no deadline, so they are never "due or overdue".
+            reminders = [r for r in reminders if r.due is not None and r.due.sort_key() <= bound]
+        undated_last = (9999, 12, 99)
+        return [
+            _reminder(kb, r)
+            for r in sorted(reminders, key=lambda r: r.due.sort_key() if r.due else undated_last)
+        ]
 
     @_translate_domain_errors
     def get_engagements(args: ClientArgs) -> list[dict[str, Any]]:
@@ -249,6 +254,14 @@ def build_tools(kb: DataSource) -> list[Tool]:
             warnings.append(
                 "expected_unconfirmed has not been received and is NOT counted as paid."
             )
+        if b.overpaid:
+            warnings.append(
+                f"Paid exceeds billed by {b.paid - b.billed}. This usually means payments "
+                "recorded against this engagement include work its fixed total does not cover "
+                "(for example hourly work billed on top of a retainer), not a real overpayment. "
+                "Do NOT present 'outstanding' as the client's balance. Show payments_counted "
+                "and tell the user the engagement needs checking."
+            )
         return {
             "engagement_id": b.engagement_id,
             "client": engagement.client.slug,
@@ -258,6 +271,11 @@ def build_tools(kb: DataSource) -> list[Tool]:
             "confirmed_payment_count": b.confirmed_payment_count,
             "expected_unconfirmed": str(b.expected_unconfirmed),
             "unlinked_payment_count": b.unlinked_payment_count,
+            # Exactly what makes up `paid`, so the figure can be checked by eye.
+            "payments_counted": [
+                {"date": str(p.date), "amount": str(p.amount), "note": (p.note or "")[:160]}
+                for p in b.counted_payments
+            ],
             "warnings": warnings,
         }
 
@@ -306,8 +324,9 @@ def build_tools(kb: DataSource) -> list[Tool]:
         Tool(
             "list_reminders",
             "List reminders, soonest first. exact_day=true means a specific date (and maybe a "
-            "time): state the exact date. exact_day=false means 'sometime that month'. Use "
-            "due_on_or_before to find what is due or overdue.",
+            "time): state the exact date. exact_day=false means 'sometime that month'. due=null "
+            "means undated: a watch item with no deadline, listed last. Use due_on_or_before "
+            "to find what is due or overdue (undated items are never included).",
             ListRemindersArgs,
             "read",
             list_reminders,

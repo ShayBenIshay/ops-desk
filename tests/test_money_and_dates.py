@@ -68,6 +68,8 @@ def test_reminder_time_requires_exact_due():
     Reminder(**base, due="2026-11-12")
     with pytest.raises(ValidationError):
         Reminder(**base, due="2026-11")
+    with pytest.raises(ValidationError):
+        Reminder(**base, due=None)  # an undated reminder cannot have a time either
 
 
 def test_owner_from_ref_maps_the_configured_slug_to_self():

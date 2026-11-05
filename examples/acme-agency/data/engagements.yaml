@@ -75,7 +75,25 @@
   term_discount_pct: null
   includes: [hosting]
   status: active
-  started: 2026-02-01
+  started: 2026-02            # month-level, as real data often is
+  log:
+    - {date: 2026-02, event: started, note: "Yearly hosting plan, exact day not recorded."}
+
+# Fixed 12-month retainer (10% term discount) with hourly work paid on top and recorded under
+# the same engagement: "paid" exceeds the fixed total (the be-the-way pattern in real data).
+- id: lakeside-yoga
+  client_ref: lakeside-yoga
+  offer_ref: bespoke
+  service_ref: null
+  cadence: retainer
+  hourly_rate: {amount: 150, currency: ILS}
+  included_hours: null
+  current_price: {amount: 1000, currency: ILS}
+  term_length: 12mo
+  term_discount_pct: 10
+  includes: [hosting]
+  status: active
+  started: 2026-01
   log: []
 
 # Fully paid, completed.

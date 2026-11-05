@@ -56,6 +56,18 @@ def test_unlinked_payments_are_flagged_not_assigned(kb):
     assert b.paid == ils(6000)  # ...and it is NOT silently counted
 
 
+def test_overpaid_is_detected(kb):
+    b = balance_for(kb, "lakeside-yoga")
+    assert b.billed == ils("10800.00") and b.paid == ils("13050.00")
+    assert b.outstanding == ils("-2250.00") and b.overpaid
+    assert len(b.counted_payments) == 2
+
+
+def test_exactly_paid_and_underpaid_are_not_overpaid(kb):
+    assert not balance_for(kb, "pinecrest-clinic").overpaid
+    assert not balance_for(kb, "brightside-bakery").overpaid
+
+
 def test_fully_paid_is_exactly_zero(kb):
     assert balance_for(kb, "pinecrest-clinic").outstanding == ils("0.00")
 

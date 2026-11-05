@@ -32,7 +32,7 @@ class Record(BaseModel):
 
 
 class LogEntry(Record):
-    date: date
+    date: PartialDateField  # real logs mix YYYY-MM and YYYY-MM-DD
     event: str
     note: str | None = None
 
@@ -67,7 +67,7 @@ class Engagement(Record):
     term_discount_pct: Num | None = None
     includes: list[str] = []
     status: Literal["active", "paused", "delivered", "completed", "churned"]
-    started: date | None = None
+    started: PartialDateField | None = None  # often month-level (YYYY-MM) in real data
     log: list[LogEntry] = []
 
     @model_validator(mode="after")
@@ -117,14 +117,14 @@ class HoursLog(Record):
 class Reminder(Record):
     subject: str
     owner: Owner
-    due: PartialDateField
+    due: PartialDateField | None = None  # None = undated: a watch item with no deadline
     time: str | None = None  # HH:MM, only meaningful with an exact-date `due`
     note: str | None = None
     done: bool = False
 
     @model_validator(mode="after")
     def _time_needs_exact_due(self) -> Reminder:
-        if self.time and not self.due.is_exact:
+        if self.time and (self.due is None or not self.due.is_exact):
             raise ValueError("`time` requires an exact-date `due`")
         return self
 

@@ -8,9 +8,9 @@ from opsdesk.domain.ownership import ClientOwner, SelfOwner
 
 
 def test_loads_every_entity_from_the_acme_data(kb):
-    assert len(kb.clients()) == 6
-    assert len(kb.engagements()) == 6
-    assert len(kb.payments()) == 12
+    assert len(kb.clients()) == 7
+    assert len(kb.engagements()) == 7
+    assert len(kb.payments()) == 14
     assert len(kb.tasks()) == 11
     assert len(kb.hours()) == 6
     assert len(kb.leads()) == 1
@@ -32,8 +32,8 @@ def test_filters(kb):
 
 
 def test_reminders_hide_done_unless_asked(kb):
-    assert len(kb.reminders()) == 4
-    assert len(kb.reminders(include_done=True)) == 5
+    assert len(kb.reminders()) == 5
+    assert len(kb.reminders(include_done=True)) == 6
 
 
 def test_exact_and_month_level_reminders_are_distinguishable(kb):
@@ -85,6 +85,28 @@ def test_malformed_entry_reports_file_and_position(tmp_path):
     )
     with pytest.raises(DataError, match=r"tasks\.yaml entry 2"):
         YamlKb(tmp_path, "acme", "acme.md").tasks()
+
+
+def test_month_level_dates_load_for_started_and_log_entries(kb):
+    harbor = next(e for e in kb.engagements() if e.id == "harbor-legal")
+    assert str(harbor.started) == "2026-02" and not harbor.started.is_exact
+    assert str(harbor.log[0].date) == "2026-02"
+
+
+def test_undated_reminders_load_with_no_due(kb):
+    undated = [r for r in kb.reminders() if r.due is None]
+    assert [r.subject for r in undated] == ["Revisit the standard rate card some day"]
+
+
+def test_error_messages_name_the_field_but_never_echo_the_value(tmp_path):
+    (tmp_path / "tasks.yaml").write_text(
+        "- {id: a, client_ref: c, title: ok, status: SECRET-CLIENT-DATA}\n", encoding="utf-8"
+    )
+    with pytest.raises(DataError) as caught:
+        YamlKb(tmp_path, "acme", "acme.md").tasks()
+    message = str(caught.value)
+    assert "tasks.yaml entry 1" in message and "status" in message
+    assert "SECRET-CLIENT-DATA" not in message
 
 
 def test_hours_are_decimal(kb):

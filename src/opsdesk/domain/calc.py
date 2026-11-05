@@ -61,6 +61,15 @@ class Balance(BaseModel):
     expected_unconfirmed: Money
     # Same-client payments with no engagement_id: not counted above, but the caller should know.
     unlinked_payment_count: int
+    # Exactly the payments that make up `paid`, so the figure can always be checked.
+    counted_payments: list[Payment] = []
+
+    @property
+    def overpaid(self) -> bool:
+        """Paid more than the engagement's fixed total. Usually means payments recorded against
+        this engagement include work that the total does not cover (e.g. hourly work billed
+        on top of a retainer), not that the client really overpaid."""
+        return self.outstanding.amount < 0
 
 
 def compute_balance(e: Engagement, client_payments: Iterable[Payment]) -> Balance:
@@ -71,11 +80,12 @@ def compute_balance(e: Engagement, client_payments: Iterable[Payment]) -> Balanc
     """
     billed = billed_total(e)
     currency = billed.currency
-    own = [p for p in client_payments if p.engagement_id == e.id]
-    unlinked = [p for p in client_payments if p.engagement_id is None]
-    confirmed = [p.amount for p in own if p.confirmed]
+    payments = list(client_payments)
+    own = [p for p in payments if p.engagement_id == e.id]
+    unlinked = [p for p in payments if p.engagement_id is None]
+    confirmed = [p for p in own if p.confirmed]
     expected = [p.amount for p in own if not p.confirmed]
-    paid = total(confirmed, currency)
+    paid = total((p.amount for p in confirmed), currency)
     return Balance(
         engagement_id=e.id,
         billed=billed,
@@ -84,6 +94,7 @@ def compute_balance(e: Engagement, client_payments: Iterable[Payment]) -> Balanc
         confirmed_payment_count=len(confirmed),
         expected_unconfirmed=total(expected, currency),
         unlinked_payment_count=len(unlinked),
+        counted_payments=confirmed,
     )
 
 

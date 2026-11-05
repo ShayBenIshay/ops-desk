@@ -80,7 +80,9 @@ class YamlKb:
         for i, row in enumerate(raw, 1):
             try:
                 out.append(model(**prepare(dict(row))))
-            except (ValidationError, DataError, KeyError, TypeError) as exc:
+            except ValidationError as exc:
+                raise DataError(f"{filename} entry {i}: {_describe(exc)}") from exc
+            except (DataError, KeyError, TypeError) as exc:
                 raise DataError(f"{filename} entry {i}: {exc}") from exc
         return out
 
@@ -107,7 +109,7 @@ class YamlKb:
         try:
             return Client(slug=path.stem, body=body, **meta)
         except ValidationError as exc:
-            raise DataError(f"clients/{path.name}: {exc}") from exc
+            raise DataError(f"clients/{path.name}: {_describe(exc)}") from exc
 
     def self_profile(self) -> SelfProfile:
         path = self.root / self._self_profile_file
@@ -115,7 +117,7 @@ class YamlKb:
         try:
             return SelfProfile(slug=self.self_slug, body=body, **meta)
         except ValidationError as exc:
-            raise DataError(f"{path.name}: {exc}") from exc
+            raise DataError(f"{path.name}: {_describe(exc)}") from exc
 
     def engagements(self, client: ClientOwner | None = None) -> list[Engagement]:
         rows = self._rows("engagements.yaml", Engagement, self._client_only)
@@ -153,6 +155,14 @@ class YamlKb:
     def leads(self, stage: str | None = None) -> list[Lead]:
         rows = self._rows("leads.yaml", Lead, self._client_only)
         return [lead for lead in rows if _match(lead.stage, stage)]
+
+
+def _describe(exc: ValidationError) -> str:
+    """Field paths and reasons only. Pydantic's own text embeds the offending value, and these
+    messages reach logs and the model, so real data must not ride along in them."""
+    return "; ".join(
+        f"{'.'.join(str(p) for p in e['loc']) or 'record'}: {e['msg']}" for e in exc.errors()
+    )
 
 
 def _match(value: str, wanted: str | None) -> bool:

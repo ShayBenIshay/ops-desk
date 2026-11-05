@@ -41,7 +41,7 @@ def test_every_definition_is_a_valid_object_schema(registry):
 
 def test_list_clients(registry):
     r = run(registry, "list_clients")
-    assert r.ok and len(r.data) == 6
+    assert r.ok and len(r.data) == 7
     assert {"slug", "name", "service_category"} <= set(r.data[0])
 
 
@@ -84,7 +84,21 @@ def test_reminders_distinguish_exact_days_from_months(registry):
     exact = by_subject["Call Northwind about gateway credentials"]
     assert exact["exact_day"] and exact["due"] == "2026-11-12" and exact["time"] == "10:00"
     assert not by_subject["Brightside term ends - discuss renewal"]["exact_day"]
-    assert [x["due"] for x in r.data] == sorted(x["due"] for x in r.data)
+    dated = [x["due"] for x in r.data if x["due"] is not None]
+    assert dated == sorted(dated)
+
+
+def test_undated_reminders_come_last_and_are_never_overdue(registry):
+    everything = run(registry, "list_reminders").data
+    assert everything[-1]["due"] is None and everything[-1]["exact_day"] is False
+    assert sum(x["due"] is None for x in everything) == 1
+    overdue = run(registry, "list_reminders", due_on_or_before="2099-12-31").data
+    assert all(x["due"] is not None for x in overdue)  # not even "far future" includes them
+
+
+def test_month_level_engagement_start_is_shown_as_recorded(registry):
+    [harbor] = run(registry, "get_engagements", client="harbor-legal").data
+    assert str(harbor["started"]) == "2026-02"
 
 
 def test_due_on_or_before_a_month_includes_the_whole_month(registry):
@@ -145,6 +159,29 @@ def test_compute_balance_fixed_term_retainer(registry):
         "3,800.00 ILS",
     )
     assert any("NOT counted as paid" in w for w in r.data["warnings"])
+
+
+def test_compute_balance_shows_exactly_which_payments_it_counted(registry):
+    r = run(registry, "compute_balance", engagement_id="brightside-bakery")
+    counted = r.data["payments_counted"]
+    assert len(counted) == r.data["confirmed_payment_count"] == 4
+    assert all(p["amount"] == "1,900.00 ILS" for p in counted)  # the unconfirmed one is absent
+    assert not any("exceeds billed" in w for w in r.data["warnings"])  # no false alarm
+
+
+def test_overpaid_balance_is_flagged_as_unreliable_not_reported_as_overpayment(registry):
+    # The be-the-way pattern: hourly work paid under a fixed-term retainer engagement.
+    r = run(registry, "compute_balance", engagement_id="lakeside-yoga")
+    assert r.ok
+    assert (r.data["billed"], r.data["paid"], r.data["outstanding"]) == (
+        "10,800.00 ILS",
+        "13,050.00 ILS",
+        "-2,250.00 ILS",
+    )
+    [warning] = [w for w in r.data["warnings"] if "exceeds billed" in w]
+    assert "2,250.00 ILS" in warning and "Do NOT present" in warning
+    notes = [p["note"] for p in r.data["payments_counted"]]
+    assert any("Hourly development work" in n for n in notes)  # the cause is visible
 
 
 def test_compute_balance_warns_about_unlinked_payments(registry):

@@ -14,6 +14,11 @@
 # Harbor: paid in USD against an ILS price.
 - {client_ref: harbor-legal, engagement_id: harbor-legal, date: 2026-02-14, amount: {amount: 1200, currency: USD}, confirmed: true, note: "partial payment, sent in USD"}
 
+# Lakeside: the 12-month prepayment (12 x 900 = 10,800) plus hourly work booked to the same
+# engagement, so paid (13,050) exceeds billed (10,800).
+- {client_ref: lakeside-yoga, engagement_id: lakeside-yoga, date: 2026-02-02, amount: {amount: 10800, currency: ILS}, confirmed: true, note: "12-month term prepayment, 10% discount, one lump sum"}
+- {client_ref: lakeside-yoga, engagement_id: lakeside-yoga, date: 2026-08, amount: {amount: 2250, currency: ILS}, confirmed: true, note: "Hourly development work, 15 hours at 150 ILS/hr, separate job"}
+
 # Pinecrest: paid in full.
 - {client_ref: pinecrest-clinic, engagement_id: pinecrest-clinic, date: 2026-03-15, amount: {amount: 4500, currency: ILS}, confirmed: true, note: "half upfront"}
 - {client_ref: pinecrest-clinic, engagement_id: pinecrest-clinic, date: 2026-04-30, amount: {amount: 4500, currency: ILS}, confirmed: true, note: "on delivery"}
