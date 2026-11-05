@@ -1,0 +1,11 @@
+- {id: brightside-bakery-1, client_ref: brightside-bakery, title: "Update menu page with winter items", notes: null, status: open, blocked_by: null, created: 2026-10-28, done: null}
+- {id: brightside-bakery-2, client_ref: brightside-bakery, title: "Renew SSL certificate", notes: "Expires mid-November.", status: in-progress, blocked_by: null, created: 2026-10-30, done: null}
+- {id: northwind-fitness-1, client_ref: northwind-fitness, title: "URGENT: fix booking form emailing the wrong address", notes: "Leads are going to a former employee.", status: open, blocked_by: null, created: 2026-11-04, done: null}
+- {id: northwind-fitness-2, client_ref: northwind-fitness, title: "Add class-pack checkout", notes: null, status: blocked, blocked_by: "waiting on payment gateway credentials from the client", created: 2026-10-15, done: null}
+- {id: northwind-fitness-3, client_ref: northwind-fitness, title: "Design new landing hero", notes: null, status: done, blocked_by: null, created: 2026-10-01, done: 2026-10-12}
+- {id: oak-and-ivy-studio-1, client_ref: oak-and-ivy-studio, title: "Portfolio gallery lazy loading", notes: null, status: open, blocked_by: null, created: 2026-10-20, done: null}
+- {id: harbor-legal-1, client_ref: harbor-legal, title: "Renew hosting before the yearly term ends", notes: "Term ends 2027-02-01.", status: open, blocked_by: null, created: 2026-10-10, done: null}
+- {id: juniper-cafe-1, client_ref: juniper-cafe, title: "Prepare menu-site estimate follow-up", notes: "Pre-sale work.", status: open, blocked_by: null, created: 2026-10-25, done: null}
+- {id: acme-internal-1, client_ref: acme-internal, title: "Move staging site to the new VPS", notes: null, status: open, blocked_by: null, created: 2026-10-14, done: null}
+- {id: acme-internal-2, client_ref: acme-internal, title: "Draft standard service rate card", notes: null, status: in-progress, blocked_by: null, created: 2026-10-22, done: null}
+- {id: acme-internal-3, client_ref: acme-internal, title: "Set up automated backups", notes: null, status: done, blocked_by: null, created: 2026-09-20, done: 2026-09-28}

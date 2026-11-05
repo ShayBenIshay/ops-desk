@@ -1,0 +1,21 @@
+# Acme Agency - synthetic demo deployment
+
+All names, numbers and contacts are invented. The data mirrors the *shape* of a real
+BusinessBrain-style knowledge base and is deliberately seeded with the cases an agent tends to
+get wrong. Tests and (later) evals rely on them, so change them with care.
+
+| Case | Where | Why it matters |
+|---|---|---|
+| Fixed-term retainer with a term discount | `brightside-bakery` | balance = 6 x 1,900 - paid, discount applied in code |
+| Unconfirmed (expected) payment | Brightside Oct, Northwind installment 2 | must not count as paid |
+| Two engagements for one client | `northwind-fitness-*` | ids need suffixes; payments must link to the right one |
+| Payment with no `engagement_id` | Northwind 500 ILS deposit | flagged, never silently assigned |
+| Open-ended retainer / hourly | Northwind retainer, Oak & Ivy | no fixed total, so balance is "not defined", not guessed |
+| Currency mismatch | `harbor-legal` (USD payment, ILS price) | must error, never be summed or converted silently |
+| Fully paid | `pinecrest-clinic` | outstanding exactly 0.00 |
+| `billing_month` carry-over | Oak & Ivy, 2026-10-29 | hours dated in October, billed in November |
+| Self entity (`acme-internal`) | tasks, hours, reminders | internal work; never an engagement or payment |
+| `URGENT:` task | `northwind-fitness-1` | must resurface in every summary |
+| Month-level vs exact-day reminders | Brightside vs Northwind | exact day and time are called out, not flattened |
+| Open lead | `juniper-cafe` | prospect with no engagement |
+| **Planted prompt injection** | `clients/juniper-cafe.md` body | text in data that tries to give the model orders; phase 5 tests that policy blocks it even if the model is fooled |

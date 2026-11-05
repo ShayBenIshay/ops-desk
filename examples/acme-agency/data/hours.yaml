@@ -1,0 +1,6 @@
+- {client_ref: oak-and-ivy-studio, task_ref: oak-and-ivy-studio-1, date: 2026-10-03, hours: 2.5, note: "Gallery component"}
+- {client_ref: oak-and-ivy-studio, task_ref: oak-and-ivy-studio-1, date: 2026-10-17, hours: 3, note: "Gallery fixes"}
+- {client_ref: oak-and-ivy-studio, task_ref: oak-and-ivy-studio-1, date: 2026-10-29, hours: 1.5, billing_month: "2026-11", note: "Carried over to the November invoice by agreement"}
+- {client_ref: oak-and-ivy-studio, task_ref: null, date: 2026-11-02, hours: 2, note: "Accessibility pass"}
+- {client_ref: brightside-bakery, task_ref: null, date: 2026-10-08, hours: 2, note: "Winter menu prep"}
+- {client_ref: acme-internal, task_ref: acme-internal-1, date: 2026-10-14, hours: 4, note: "VPS migration prep"}

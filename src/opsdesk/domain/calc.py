@@ -1,0 +1,118 @@
+"""Derived figures, computed on request and never stored ("compute, don't store").
+
+The model gets these through tools so it never does arithmetic itself.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from decimal import Decimal
+
+from pydantic import BaseModel
+
+from .models import Engagement, HoursLog, Payment
+from .money import Money, total
+
+
+class BalanceNotDefined(ValueError):
+    """The engagement has no fixed billable total (open-ended retainer, hourly, or no price)."""
+
+
+def term_months(term: str | None) -> int | None:
+    if not term:
+        return None
+    match = re.fullmatch(r"\s*(\d+)\s*(mo|m|y)\s*", term.lower())
+    if not match:
+        raise ValueError(f"unrecognised term_length {term!r} (expected e.g. '6mo' or '1y')")
+    n = int(match[1])
+    return n * 12 if match[2] == "y" else n
+
+
+def net_monthly(e: Engagement) -> Money:
+    """Monthly amount actually billed: current_price less the term discount."""
+    if e.current_price is None:
+        raise BalanceNotDefined(f"{e.id} has no current_price")
+    if e.term_discount_pct:
+        return e.current_price.scaled(1 - e.term_discount_pct / Decimal(100))
+    return e.current_price
+
+
+def billed_total(e: Engagement) -> Money:
+    """Total contract value, where one exists."""
+    if e.current_price is None:
+        raise BalanceNotDefined(f"{e.id} has no current_price")
+    if e.cadence in ("one-time", "yearly"):
+        return e.current_price
+    months = term_months(e.term_length)
+    if e.cadence == "retainer" and months:
+        return net_monthly(e).scaled(months)
+    raise BalanceNotDefined(
+        f"{e.id} is {e.cadence} with no fixed term, so it has no total to compare payments against"
+    )
+
+
+class Balance(BaseModel):
+    engagement_id: str
+    billed: Money
+    paid: Money
+    outstanding: Money
+    confirmed_payment_count: int
+    expected_unconfirmed: Money
+    # Same-client payments with no engagement_id: not counted above, but the caller should know.
+    unlinked_payment_count: int
+
+
+def compute_balance(e: Engagement, client_payments: Iterable[Payment]) -> Balance:
+    """Billed minus confirmed payments for this engagement.
+
+    Raises BalanceNotDefined if there is no fixed total, CurrencyMismatch if any counted payment
+    is in a different currency than the engagement's price.
+    """
+    billed = billed_total(e)
+    currency = billed.currency
+    own = [p for p in client_payments if p.engagement_id == e.id]
+    unlinked = [p for p in client_payments if p.engagement_id is None]
+    confirmed = [p.amount for p in own if p.confirmed]
+    expected = [p.amount for p in own if not p.confirmed]
+    paid = total(confirmed, currency)
+    return Balance(
+        engagement_id=e.id,
+        billed=billed,
+        paid=paid,
+        outstanding=billed - paid,
+        confirmed_payment_count=len(confirmed),
+        expected_unconfirmed=total(expected, currency),
+        unlinked_payment_count=len(unlinked),
+    )
+
+
+class HoursSummary(BaseModel):
+    month: str
+    billed_hours: Decimal
+    entry_count: int
+    carried_out_hours: Decimal  # dated in `month` but billed in another month
+    carried_in_hours: Decimal  # dated in another month but billed in `month`
+
+
+def hours_summary(logs: Iterable[HoursLog], month: str) -> HoursSummary:
+    """Hours to bill in ``month``, honoring ``billing_month`` overrides."""
+    billed = out = inn = Decimal(0)
+    count = 0
+    for log in logs:
+        dated_here = f"{log.date.year:04d}-{log.date.month:02d}" == month
+        billed_here = log.billed_month == month
+        if billed_here:
+            billed += log.hours
+            count += 1
+            if not dated_here:
+                inn += log.hours
+        elif dated_here:
+            out += log.hours
+    return HoursSummary(
+        month=month,
+        billed_hours=billed,
+        entry_count=count,
+        carried_out_hours=out,
+        carried_in_hours=inn,
+    )

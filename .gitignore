@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+
+# Secrets - never commit
+.env
+.env.*
+!.env.example
+
+# Runtime output: traces contain request data
+traces/
+*.trace.jsonl
+
+# Private deployment config / data must never live in this repo
+ops-desk.config.local.yaml
+private/

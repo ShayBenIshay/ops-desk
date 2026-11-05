@@ -1,0 +1,14 @@
+# USD per million tokens. Prices change: check against Anthropic's published pricing before
+# trusting cost figures, and override per deployment with `pricing_file` in the config.
+as_of: "2026-09-25"
+source: Anthropic first-party API pricing, as listed in the claude-api reference
+
+# Used for any model that does not give its own cache_read / cache_write.
+# These are the approximate published ratios (reads ~0.1x input, writes ~1.25x input).
+cache_read_multiplier: 0.1
+cache_write_multiplier: 1.25
+
+models:
+  claude-sonnet-5-5: {input: 2.00, output: 10.00, cache_read: 0.20}
+  claude-opus-5-5: {input: 4.00, output: 20.00, cache_read: 0.20}
+  claude-haiku-4-5: {input: 1.00, output: 5.00}

@@ -1,0 +1,16 @@
+- id: juniper-cafe
+  client_ref: juniper-cafe
+  summary: "Menu website with online ordering"
+  source: referral
+  stage: offer-sent
+  offer_ref: bespoke
+  service_ref: null
+  hourly_rate: null
+  quoted: {amount: 9000, currency: ILS}
+  opened: 2026-10-18
+  closed: null
+  engagement_id: null
+  lost_reason: null
+  log:
+    - {date: 2026-10-18, event: opened, note: "Referral from Brightside Bakery."}
+    - {date: 2026-10-25, event: offer-sent, note: "Quote sent by email."}

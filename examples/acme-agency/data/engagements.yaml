@@ -1,0 +1,96 @@
+# Retainer with a fixed 6-month term (5% term discount): balance is defined.
+- id: brightside-bakery
+  client_ref: brightside-bakery
+  offer_ref: retainer-5-hours
+  service_ref: null
+  cadence: retainer
+  hourly_rate: {amount: 300, currency: ILS}
+  included_hours: 5
+  current_price: {amount: 2000, currency: ILS}
+  term_length: 6mo
+  term_discount_pct: 5
+  includes: [hosting]
+  status: active
+  started: 2026-06-01
+  log:
+    - {date: 2026-06-01, event: started, note: "6-month term signed."}
+
+# Two engagements for one client: both ids carry a suffix.
+- id: northwind-fitness-retainer
+  client_ref: northwind-fitness
+  offer_ref: bespoke
+  service_ref: null
+  cadence: retainer
+  hourly_rate: {amount: 280, currency: ILS}
+  included_hours: 4
+  current_price: {amount: 1500, currency: ILS}
+  term_length: null
+  term_discount_pct: null
+  includes: []
+  status: active
+  started: 2026-03-01
+  log: []
+- id: northwind-fitness-project-2026
+  client_ref: northwind-fitness
+  offer_ref: bespoke
+  service_ref: null
+  cadence: one-time
+  hourly_rate: null
+  included_hours: null
+  current_price: {amount: 12000, currency: ILS}
+  term_length: null
+  term_discount_pct: null
+  includes: []
+  status: active
+  started: 2026-08-15
+  log:
+    - {date: 2026-08-15, event: started, note: "Two installments of 6000 ILS."}
+
+# Pure hourly: no fixed total, so no balance can be computed.
+- id: oak-and-ivy-studio
+  client_ref: oak-and-ivy-studio
+  offer_ref: null
+  service_ref: development-hourly
+  cadence: hourly
+  hourly_rate: {amount: 250, currency: ILS}
+  included_hours: null
+  current_price: null
+  term_length: null
+  term_discount_pct: null
+  includes: []
+  status: active
+  started: 2026-05-10
+  log: []
+
+# Yearly plan priced in ILS; a payment arrived in USD (currency-mismatch case).
+- id: harbor-legal
+  client_ref: harbor-legal
+  offer_ref: hosting-yearly
+  service_ref: null
+  cadence: yearly
+  hourly_rate: null
+  included_hours: null
+  current_price: {amount: 4800, currency: ILS}
+  term_length: 1y
+  term_discount_pct: null
+  includes: [hosting]
+  status: active
+  started: 2026-02-01
+  log: []
+
+# Fully paid, completed.
+- id: pinecrest-clinic
+  client_ref: pinecrest-clinic
+  offer_ref: bespoke
+  service_ref: null
+  cadence: one-time
+  hourly_rate: null
+  included_hours: null
+  current_price: {amount: 9000, currency: ILS}
+  term_length: null
+  term_discount_pct: null
+  includes: []
+  status: completed
+  started: 2026-02-20
+  log:
+    - {date: 2026-04-30, event: completed, note: "Delivered and fully paid."}

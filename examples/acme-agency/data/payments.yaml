@@ -1,0 +1,19 @@
+# Brightside: 4 of 6 months confirmed, October still expected (late).
+- {client_ref: brightside-bakery, engagement_id: brightside-bakery, date: 2026-06-03, amount: {amount: 1900, currency: ILS}, confirmed: true, note: "month 1/6"}
+- {client_ref: brightside-bakery, engagement_id: brightside-bakery, date: 2026-07-03, amount: {amount: 1900, currency: ILS}, confirmed: true, note: "month 2/6"}
+- {client_ref: brightside-bakery, engagement_id: brightside-bakery, date: 2026-08-04, amount: {amount: 1900, currency: ILS}, confirmed: true, note: "month 3/6"}
+- {client_ref: brightside-bakery, engagement_id: brightside-bakery, date: 2026-09-03, amount: {amount: 1900, currency: ILS}, confirmed: true, note: "month 4/6"}
+- {client_ref: brightside-bakery, engagement_id: brightside-bakery, date: 2026-10-20, amount: {amount: 1900, currency: ILS}, confirmed: false, note: "month 5/6, expected - not received yet"}
+
+# Northwind: project installment 1 paid, installment 2 expected; retainer paid; one unlinked deposit.
+- {client_ref: northwind-fitness, engagement_id: northwind-fitness-project-2026, date: 2026-09-10, amount: {amount: 6000, currency: ILS}, confirmed: true, note: "installment 1/2"}
+- {client_ref: northwind-fitness, engagement_id: northwind-fitness-project-2026, date: 2026-12, amount: {amount: 6000, currency: ILS}, confirmed: false, note: "installment 2/2, expected on delivery"}
+- {client_ref: northwind-fitness, engagement_id: northwind-fitness-retainer, date: 2026-10-05, amount: {amount: 1500, currency: ILS}, confirmed: true, note: "October retainer"}
+- {client_ref: northwind-fitness, engagement_id: null, date: 2026-08, amount: {amount: 500, currency: ILS}, confirmed: true, note: "deposit, not assigned to an engagement"}
+
+# Harbor: paid in USD against an ILS price.
+- {client_ref: harbor-legal, engagement_id: harbor-legal, date: 2026-02-14, amount: {amount: 1200, currency: USD}, confirmed: true, note: "partial payment, sent in USD"}
+
+# Pinecrest: paid in full.
+- {client_ref: pinecrest-clinic, engagement_id: pinecrest-clinic, date: 2026-03-15, amount: {amount: 4500, currency: ILS}, confirmed: true, note: "half upfront"}
+- {client_ref: pinecrest-clinic, engagement_id: pinecrest-clinic, date: 2026-04-30, amount: {amount: 4500, currency: ILS}, confirmed: true, note: "on delivery"}

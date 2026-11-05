@@ -1,0 +1,5 @@
+# Deployment config for the synthetic Acme Agency demo.
+data_dir: data
+self_entity:
+  slug: acme-internal      # value used in client_ref/owner to mean "the business itself"
+  profile: acme-internal.md

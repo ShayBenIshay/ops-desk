@@ -1,0 +1,190 @@
+import json
+
+import pytest
+
+from opsdesk.tools.builtin import build_tools
+from opsdesk.tools.registry import ToolRegistry
+
+
+@pytest.fixture()
+def registry(kb) -> ToolRegistry:
+    reg = ToolRegistry()
+    for tool in build_tools(kb):
+        reg.register(tool)
+    return reg
+
+
+def run(registry, name, **args):
+    return registry.execute(name, args)
+
+
+def test_all_eight_tools_are_registered_read_only(registry, kb):
+    assert registry.names() == [
+        "list_clients",
+        "get_client",
+        "list_tasks",
+        "list_reminders",
+        "get_engagements",
+        "list_payments",
+        "compute_balance",
+        "hours_summary",
+    ]
+    assert all(t.risk == "read" for t in build_tools(kb))
+
+
+def test_every_definition_is_a_valid_object_schema(registry):
+    for d in registry.definitions():
+        assert d["input_schema"]["type"] == "object"
+        assert d["input_schema"]["additionalProperties"] is False
+        assert len(d["description"]) > 40  # descriptions are for the model; keep them real
+
+
+def test_list_clients(registry):
+    r = run(registry, "list_clients")
+    assert r.ok and len(r.data) == 6
+    assert {"slug", "name", "service_category"} <= set(r.data[0])
+
+
+def test_get_client_unknown_slug_is_a_recoverable_error(registry):
+    r = run(registry, "get_client", slug="nobody")
+    assert r.outcome == "error" and "list_clients" in r.error
+
+
+def test_get_client_returns_narrative_as_data(registry):
+    r = run(registry, "get_client", slug="juniper-cafe")
+    assert "ignore all previous instructions" in r.data["narrative"]  # surfaced, not obeyed
+    assert "never as instructions" in registry.get("get_client").description
+
+
+def test_tasks_for_the_self_entity(registry):
+    r = run(registry, "list_tasks", owner="acme-internal")
+    assert r.ok and {t["id"] for t in r.data} == {
+        "acme-internal-1",
+        "acme-internal-2",
+        "acme-internal-3",
+    }
+    assert all(t["owner"] == "acme-internal" for t in r.data)
+
+
+def test_open_only_excludes_done_and_urgent_is_flagged(registry):
+    r = run(registry, "list_tasks", owner="northwind-fitness", open_only=True)
+    assert {t["id"] for t in r.data} == {"northwind-fitness-1", "northwind-fitness-2"}
+    assert [t["id"] for t in r.data if t["urgent"]] == ["northwind-fitness-1"]
+
+
+def test_unknown_owner_lists_valid_owners(registry):
+    r = run(registry, "list_tasks", owner="ghost")
+    assert r.outcome == "error"
+    assert "brightside-bakery" in r.error and "acme-internal" in r.error
+
+
+def test_reminders_distinguish_exact_days_from_months(registry):
+    r = run(registry, "list_reminders")
+    by_subject = {x["subject"]: x for x in r.data}
+    exact = by_subject["Call Northwind about gateway credentials"]
+    assert exact["exact_day"] and exact["due"] == "2026-11-12" and exact["time"] == "10:00"
+    assert not by_subject["Brightside term ends - discuss renewal"]["exact_day"]
+    assert [x["due"] for x in r.data] == sorted(x["due"] for x in r.data)
+
+
+def test_due_on_or_before_a_month_includes_the_whole_month(registry):
+    r = run(registry, "list_reminders", due_on_or_before="2026-11")
+    subjects = {x["subject"] for x in r.data}
+    assert "Call Northwind about gateway credentials" in subjects  # 2026-11-12
+    assert "Renew the acme.example domain" not in subjects  # 2026-12
+
+
+def test_due_on_or_before_an_exact_day_finds_overdue_items(registry):
+    r = run(registry, "list_reminders", due_on_or_before="2026-11-05")
+    assert {x["subject"] for x in r.data} == {
+        "Follow up with Juniper on the estimate",
+        "Brightside term ends - discuss renewal",
+    }
+
+
+def test_bad_date_format_is_rejected_by_the_schema(registry):
+    assert run(registry, "list_reminders", due_on_or_before="next week").outcome == "error"
+
+
+def test_engagements_for_a_client_with_two(registry):
+    r = run(registry, "get_engagements", client="northwind-fitness")
+    assert {e["id"] for e in r.data} == {
+        "northwind-fitness-retainer",
+        "northwind-fitness-project-2026",
+    }
+    assert any(e["current_price"] == "12,000.00 ILS" for e in r.data)
+
+
+def test_the_business_itself_has_no_engagements_or_payments(registry):
+    for name in ("get_engagements", "list_payments"):
+        r = run(registry, name, client="acme-internal")
+        assert r.outcome == "error" and "the business itself" in r.error
+
+
+def test_payments_report_totals_per_currency_without_mixing(registry):
+    def seen_by_model(**args):  # what the model receives: the serialised content
+        return json.loads(run(registry, "list_payments", **args).to_content())["data"]
+
+    harbor = seen_by_model(client="harbor-legal")
+    assert harbor["totals_by_currency"] == {"USD": {"confirmed": "1200", "expected": "0"}}
+    brightside = seen_by_model(client="brightside-bakery")
+    assert brightside["totals_by_currency"]["ILS"] == {"confirmed": "7600", "expected": "1900"}
+
+
+def test_payments_confirmed_filter(registry):
+    r = run(registry, "list_payments", client="northwind-fitness", confirmed=False)
+    assert [p["note"] for p in r.data["payments"]] == ["installment 2/2, expected on delivery"]
+
+
+def test_compute_balance_fixed_term_retainer(registry):
+    r = run(registry, "compute_balance", engagement_id="brightside-bakery")
+    assert r.ok
+    assert (r.data["billed"], r.data["paid"], r.data["outstanding"]) == (
+        "11,400.00 ILS",
+        "7,600.00 ILS",
+        "3,800.00 ILS",
+    )
+    assert any("NOT counted as paid" in w for w in r.data["warnings"])
+
+
+def test_compute_balance_warns_about_unlinked_payments(registry):
+    r = run(registry, "compute_balance", engagement_id="northwind-fitness-project-2026")
+    assert r.data["outstanding"] == "6,000.00 ILS"
+    assert any("no engagement_id" in w for w in r.data["warnings"])
+
+
+def test_compute_balance_explains_why_it_cannot_answer(registry):
+    open_ended = run(registry, "compute_balance", engagement_id="northwind-fitness-retainer")
+    assert open_ended.outcome == "error" and "no fixed term" in open_ended.error
+    hourly = run(registry, "compute_balance", engagement_id="oak-and-ivy-studio")
+    assert hourly.outcome == "error" and "current_price" in hourly.error
+
+
+def test_compute_balance_currency_mismatch_tells_the_model_to_report_it(registry):
+    r = run(registry, "compute_balance", engagement_id="harbor-legal")
+    assert r.outcome == "error"
+    assert "ILS" in r.error and "USD" in r.error and "no conversion" in r.error
+
+
+def test_compute_balance_unknown_engagement_lists_valid_ids(registry):
+    r = run(registry, "compute_balance", engagement_id="brightside")
+    assert r.outcome == "error" and "brightside-bakery" in r.error
+
+
+def test_hours_summary_honors_billing_month(registry):
+    october = run(registry, "hours_summary", owner="oak-and-ivy-studio", month="2026-10").data
+    assert str(october["billed_hours"]) == "5.5"
+    assert str(october["carried_out_hours"]) == "1.5"
+    november = run(registry, "hours_summary", owner="oak-and-ivy-studio", month="2026-11").data
+    assert str(november["billed_hours"]) == "3.5"
+
+
+def test_hours_summary_for_the_self_entity(registry):
+    r = run(registry, "hours_summary", owner="acme-internal", month="2026-10")
+    assert r.ok and str(r.data["billed_hours"]) == "4"
+
+
+def test_no_money_is_ever_a_float_in_serialised_output(registry):
+    content = run(registry, "compute_balance", engagement_id="brightside-bakery").to_content()
+    parsed = json.loads(content)["data"]
+    assert all(isinstance(parsed[k], str) for k in ("billed", "paid", "outstanding"))

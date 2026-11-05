@@ -1,0 +1,5 @@
+- {subject: "Brightside term ends - discuss renewal", owner: brightside-bakery, due: "2026-11", time: null, note: "Month-level reminder.", done: false}
+- {subject: "Call Northwind about gateway credentials", owner: northwind-fitness, due: 2026-11-12, time: "10:00", note: "Exact-day reminder with a time.", done: false}
+- {subject: "Follow up with Juniper on the estimate", owner: juniper-cafe, due: 2026-11-02, time: null, note: "Overdue.", done: false}
+- {subject: "Renew the acme.example domain", owner: acme-internal, due: "2026-12", time: null, note: "Internal item.", done: false}
+- {subject: "Send September report", owner: brightside-bakery, due: 2026-10-01, time: null, note: null, done: true}
