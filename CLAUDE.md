@@ -130,7 +130,14 @@ Known limits:
   interface is the seam).
 - **4 Monitoring**: done, see "Phase 4 as built" below.
 - **5 Hardening**: done, see "Phase 5 as built" below.
-- **6 Optional**: tenant-scoped customer-facing agent. Not required; decide after phase 5.
+- **6 Not now**: the tenant-scoped customer-facing agent (clients talking to an agent). The user
+  decided (2026-11-06) that for now clients do not talk to the agents: the user talks to the
+  client themselves and relays the client's messages to ops-desk. They may revisit it later, once
+  they fully trust the agent. Do not propose it or start it unprompted; the desk stays an
+  owner-only back office. If it ever returns, the points to design first are tenant isolation
+  enforced in the gateway (not the prompt), client identity, untrusted client text as the main
+  injection threat, a per-client field allow-list, read-only or owner-approved drafts, per-client
+  cost limits, and privacy retention. It also needs the VPS and a login first.
 
 ### Phase 5 as built
 
