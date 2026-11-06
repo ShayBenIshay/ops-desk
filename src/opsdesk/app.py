@@ -101,8 +101,7 @@ def build_agent(
         )
 
     specialists = specialist_names(config)
-    desk_tools = {ask_tool_name(n) for n in specialists}
-    policy = resolve_policy(config, registry, extra_tools=desk_tools)
+    policy = resolve_policy(config, registry)
     llms = llms or {}
 
     def llm_for(name: str) -> LLM:
@@ -167,12 +166,15 @@ def human_service(config: Config) -> ProposalService:
     )
 
 
-def resolve_policy(
-    config: Config, registry: ToolRegistry, extra_tools: set[str] | frozenset[str] = frozenset()
-) -> Policy:
+def delegate_tool_names(config: Config) -> set[str]:
+    """The desk's ``ask_*`` tools: outside the data registry, but a policy may name them."""
+    return {ask_tool_name(n) for n in specialist_names(config)}
+
+
+def resolve_policy(config: Config, registry: ToolRegistry) -> Policy:
     """The deployment's policy checked against what the config runs, or the read-only default
-    when it configures none (fail closed). ``extra_tools`` are tools outside ``registry`` that
-    policies may name (the desk's ``ask_*`` tools)."""
+    when it configures none (fail closed)."""
+    extra_tools = delegate_tool_names(config)
     names = agent_names(config)
     known = set(registry.names()) | set(extra_tools)
     if config.policy is None:
@@ -199,7 +201,7 @@ def resolve_policy(
     return policy
 
 
-def _check_desk_shape(policy: Policy, ask_tools: set[str] | frozenset[str]) -> None:
+def _check_desk_shape(policy: Policy, ask_tools: set[str]) -> None:
     desk = policy.agents[DESK]
     if desk.max_risk != "read":
         raise ValueError(f"the '{DESK}' may not exceed the read tier (it has no write tools)")

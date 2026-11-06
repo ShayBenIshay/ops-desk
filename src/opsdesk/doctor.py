@@ -178,7 +178,7 @@ def _check_policy(config: Config, kb: YamlKb, say, problem) -> None:
 
     say("policy: configured" if config.policy else "policy: not configured: read-only default")
     for agent, ap in policy.agents.items():
-        proposes = any(registry.get(t).risk == "propose" for t in ap.tools)
+        proposes = any(getattr(registry.get(t), "risk", None) == "propose" for t in ap.tools)
         say(
             f"  {agent}: ceiling {ap.max_risk}, {len(ap.tools)} tools allowed, "
             f"propose tools allowed: {'yes' if proposes else 'no'}"

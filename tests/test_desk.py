@@ -128,7 +128,7 @@ def test_no_policy_fails_closed_for_every_agent(config):
     bare = config.model_copy(update={"policy": None})
     agent = build_agent(bare, llms=llms([text_response("x")]))
     assert agent.config.allowed_tools == {"ask_finance", "ask_planner"}
-    policy = resolve_policy(bare, agent.registry, extra_tools={"ask_finance", "ask_planner"})
+    policy = resolve_policy(bare, agent.registry)
     assert all(p.max_risk == "read" for p in policy.agents.values())
     assert not any(t.startswith("propose_") for p in policy.agents.values() for t in p.tools)
 
@@ -328,3 +328,11 @@ def test_cli_refuses_a_single_model_override_for_a_desk(capsys):
     code = cli.main(["ask", "--config", str(DESK_CONFIG), "--model", HAIKU, "hello"])
     assert code == 1
     assert "agents:" in capsys.readouterr().err
+
+
+def test_doctor_accepts_a_desk_config(config):
+    from opsdesk.doctor import run_doctor
+
+    lines, ok = run_doctor(config)
+    assert ok, lines
+    assert any("finance" in line for line in lines)  # every agent's policy is listed
