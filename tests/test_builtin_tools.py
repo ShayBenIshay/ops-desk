@@ -58,12 +58,10 @@ def test_get_client_returns_narrative_as_data(registry):
 
 def test_tasks_for_the_self_entity(registry):
     r = run(registry, "list_tasks", owner="acme-internal")
-    assert r.ok and {t["id"] for t in r.data} == {
-        "acme-internal-1",
-        "acme-internal-2",
-        "acme-internal-3",
-    }
+    assert r.ok and {t["id"] for t in r.data} == {"acme-internal-1", "acme-internal-2"}
     assert all(t["owner"] == "acme-internal" for t in r.data)
+    closed = run(registry, "list_tasks", owner="acme-internal", status="done")
+    assert {t["id"] for t in closed.data} == {"acme-internal-3"}  # done tasks only when asked
 
 
 def test_open_only_excludes_done_and_urgent_is_flagged(registry):
@@ -225,3 +223,40 @@ def test_no_money_is_ever_a_float_in_serialised_output(registry):
     content = run(registry, "compute_balance", engagement_id="brightside-bakery").to_content()
     parsed = json.loads(content)["data"]
     assert all(isinstance(parsed[k], str) for k in ("billed", "paid", "outstanding"))
+
+
+# --- long notes must not crowd a task list out of the result size cap -----------------------------
+
+
+def test_task_lists_cut_long_notes_and_task_id_returns_one_task_in_full(registry, kb, monkeypatch):
+    from opsdesk.tools import builtin
+
+    monkeypatch.setattr(builtin, "NOTES_PREVIEW_CHARS", 20)
+    full = {t.id: t.notes for t in kb.tasks() if t.notes and len(t.notes) > 20}
+    assert full, "the Acme data needs at least one task with a long note for this test"
+
+    listed = {t["id"]: t for t in run(registry, "list_tasks").data}
+    for task_id, notes in full.items():
+        row = listed[task_id]
+        assert row["notes"] == notes[:20].rstrip() + "..."
+        assert str(len(notes)) in row["notes_cut"] and "task_id" in row["notes_cut"]
+
+    task_id, notes = next(iter(full.items()))
+    one = run(registry, "list_tasks", task_id=task_id).data
+    assert [t["id"] for t in one] == [task_id]
+    assert one[0]["notes"] == notes and "notes_cut" not in one[0]
+
+    missing = run(registry, "list_tasks", task_id="no-such-task")
+    assert missing.outcome == "error" and "no-such-task" in missing.error
+
+
+def test_done_tasks_are_left_out_unless_asked_for(registry, kb):
+    everything = kb.tasks()
+    done = {t.id for t in everything if t.status == "done"}
+    assert done and len(done) < len(everything), "the Acme data needs done and not-done tasks"
+
+    default = {t["id"] for t in run(registry, "list_tasks").data}
+    assert default == {t.id for t in everything} - done
+    assert {t["id"] for t in run(registry, "list_tasks", status="done").data} == done
+    one = sorted(done)[0]
+    assert [t["id"] for t in run(registry, "list_tasks", task_id=one).data] == [one]

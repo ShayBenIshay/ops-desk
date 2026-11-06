@@ -336,3 +336,15 @@ def test_doctor_accepts_a_desk_config(config):
     lines, ok = run_doctor(config)
     assert ok, lines
     assert any("finance" in line for line in lines)  # every agent's policy is listed
+
+
+def test_prompts_tell_the_desk_to_forward_names_and_specialists_to_resolve_them():
+    from datetime import date
+
+    from opsdesk.agent.prompts import build_system_prompt
+
+    desk = build_system_prompt("Acme", "acme-internal", date(2026, 11, 6), "desk")
+    assert "own words" in desk and "on-the-go-cafe" in desk
+    for role in ("finance", "planner"):
+        prompt = build_system_prompt("Acme", "acme-internal", date(2026, 11, 6), role)
+        assert "list_clients first" in prompt and "whose data it covers" in prompt

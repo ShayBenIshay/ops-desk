@@ -143,6 +143,21 @@ broken into small, independently useful slices.
 - **A deployment's own config** needs: `agents:` with desk/finance/planner, and policy entries for
   all three (see the example). `private/bb.config.yaml` has not been updated.
 
+- **Found in the first real-data trials** (all fixed): the desk model took a client name that looks
+  like a phrase for filler and dropped it, so prompts now say to forward names verbatim and
+  specialists must resolve names with `list_clients` and state whose data they cover. `list_tasks`
+  returned full notes, so a few long notes filled the 20,000-char result cap and hid tasks: lists
+  now cut notes to 240 chars (`notes_cut`), `task_id` returns one task in full. `list_tasks` leaves
+  done tasks out unless `status: done` or `task_id` is given (like reminders). The data is still read
+  in full per call (cheap); what matters is what is returned to the model. Splitting done tasks into a
+  second file was considered and rejected for now (editor, rules, doctor and `blocked_by` all assume
+  one file).
+- **Debugging a trace**: with `trace: args: full` in the config, `trace show` prints each tool's
+  arguments and the request lines show the first 80 chars of each question (what the desk forwarded).
+  Set it back to `hash` afterwards.
+- **Phase 5 should cover**: a question naming a client uses only that client's data; an unknown name
+  is reported, not answered around; a client with long notes still gets a complete list.
+
 ### Phase 3 starting notes (written before the build, kept for context)
 
 - Policy is already keyed by agent name and `Gateway.check(agent, tool, args)` already receives

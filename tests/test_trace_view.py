@@ -157,3 +157,16 @@ def test_relative_trace_dir_resolves_next_to_the_config(acme_config):
     assert acme_config.trace.dir.name == "traces"
     assert acme_config.trace.dir.parent.name == "acme-agency"
     assert acme_config.trace.args == "hash"
+
+
+def test_tool_arguments_are_shown_only_when_the_trace_recorded_them():
+    from opsdesk.tracing import MemorySink, Tracer
+    from opsdesk.tracing.view import render_tree
+
+    for mode, shown in (("full", True), ("hash", False)):
+        sink = MemorySink()
+        tracer = Tracer(sink, args_mode=mode)
+        with tracer.span("request", "desk", "ask") as req:
+            with tracer.span("tool_call", "planner", "list_tasks", parent=req) as call:
+                call.set_args({"owner": "some-client"})
+        assert ('args={"owner": "some-client"}' in render_tree(sink.events)) is shown

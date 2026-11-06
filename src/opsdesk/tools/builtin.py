@@ -41,7 +41,12 @@ class ListTasksArgs(_Args):
         None, description="Client slug, or the business's own slug for internal work. Omit for all."
     )
     status: Literal["open", "in-progress", "blocked", "done"] | None = None
-    open_only: bool = Field(False, description="If true, exclude tasks with status 'done'.")
+    open_only: bool = Field(
+        False, description="Done tasks are already left out unless status is 'done'; rarely needed."
+    )
+    task_id: str | None = Field(
+        None, description="Return only this task, with its full notes (lists show cut notes)."
+    )
 
 
 class ListRemindersArgs(_Args):
@@ -118,18 +123,28 @@ def _upper_key(d: PartialDate) -> tuple[int, int, int]:
     return (d.year, d.month, d.day if d.day is not None else 99)
 
 
-def _task(kb: DataSource, t: Task) -> dict[str, Any]:
-    return {
+NOTES_PREVIEW_CHARS = 240  # lists carry a preview: full notes can fill the result size cap
+
+
+def _task(kb: DataSource, t: Task, full_notes: bool = False) -> dict[str, Any]:
+    notes = t.notes
+    cut = not full_notes and notes is not None and len(notes) > NOTES_PREVIEW_CHARS
+    if cut:
+        notes = notes[:NOTES_PREVIEW_CHARS].rstrip() + "..."
+    row = {
         "id": t.id,
         "owner": owner_label(t.owner, kb.self_slug),
         "title": t.title,
         "status": t.status,
         "urgent": t.is_urgent,
         "blocked_by": t.blocked_by,
-        "notes": t.notes,
+        "notes": notes,
         "created": t.created,
         "done": t.done,
     }
+    if cut:
+        row["notes_cut"] = f"cut at {NOTES_PREVIEW_CHARS} of {len(t.notes)} chars: use task_id"
+    return row
 
 
 def _reminder(kb: DataSource, r: Reminder) -> dict[str, Any]:
@@ -200,7 +215,14 @@ def build_tools(kb: DataSource) -> list[Tool]:
     def list_tasks(args: ListTasksArgs) -> list[dict[str, Any]]:
         owner = _owner(kb, args.owner) if args.owner else None
         tasks = kb.tasks(owner=owner, status=args.status)
-        return [_task(kb, t) for t in tasks if not (args.open_only and t.status == "done")]
+        if args.task_id is not None:
+            tasks = [t for t in tasks if t.id == args.task_id]
+            if not tasks:
+                raise ToolError(f"No task '{args.task_id}' matches the other filters given.")
+        # Done tasks are history: hidden unless asked for (status "done", or one task by id).
+        hide_done = args.open_only or (args.status is None and args.task_id is None)
+        shown = [t for t in tasks if not (hide_done and t.status == "done")]
+        return [_task(kb, t, full_notes=args.task_id is not None) for t in shown]
 
     def list_reminders(args: ListRemindersArgs) -> list[dict[str, Any]]:
         owner = _owner(kb, args.owner) if args.owner else None
@@ -316,7 +338,10 @@ def build_tools(kb: DataSource) -> list[Tool]:
         Tool(
             "list_tasks",
             "List tasks, optionally for one owner (a client, or the business's own slug for "
-            "internal work) and/or one status. Tasks flagged urgent=true must be mentioned first.",
+            "internal work) and/or one status. Done tasks are left out unless you pass "
+            "status='done'. "
+            "Tasks flagged urgent=true must be mentioned first. "
+            "Notes in a list are cut (see notes_cut): pass task_id to read one task in full.",
             ListTasksArgs,
             "read",
             list_tasks,

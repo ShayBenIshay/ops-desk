@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
@@ -88,6 +89,8 @@ def _line(e: TraceEvent) -> str:
         written = f" + {e.cache_write_tokens:,} written" if e.cache_write_tokens else ""
         parts.append(f"in {e.input_tokens or 0:,}{cached}{written} out {e.output_tokens or 0:,}")
         parts.append(_cost(e.cost_usd))
+    if e.kind == "tool_call" and e.args:  # only present when the trace was recorded with args=full
+        parts.append("args=" + json.dumps(e.args, default=str, ensure_ascii=False)[:200])
     if e.kind == "policy_decision" and e.meta.get("rule"):
         parts.append(f"rule={e.meta['rule']}")
     if e.error:
