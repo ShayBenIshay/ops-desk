@@ -9,6 +9,7 @@ token budget, refusal, or a cut-off response. It never raises for those; it retu
 
 from __future__ import annotations
 
+import contextvars
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
@@ -17,6 +18,7 @@ from typing import Any, Literal
 
 from opsdesk.agent.llm import LLM, LLMResponse, ToolCall, Usage
 from opsdesk.agent.prompts import build_system_prompt
+from opsdesk.agent.spend import Spend, reset_current_spend, set_current_spend
 from opsdesk.gateway import Gateway
 from opsdesk.tools.registry import ToolRegistry, ToolResult
 from opsdesk.tracing.tracer import Span, Tracer, args_hash
@@ -32,6 +34,7 @@ class AgentConfig:
     max_total_tokens: int | None = None
     allowed_tools: set[str] | None = None  # None = every registered tool
     max_parallel_tools: int = 8
+    role: str = "assistant"  # which system prompt: see ``agent/prompts.py``
 
 
 @dataclass
@@ -77,15 +80,31 @@ class Agent:
     # --- public ---------------------------------------------------------------------------
 
     def run(self, question: str) -> AgentResult:
+        spend = Spend()  # what agents this one delegates to spend during this request
+        token = set_current_spend(spend)
+        try:
+            return self._run(question, spend)
+        finally:
+            reset_current_spend(token)
+
+    def _run(self, question: str, spend: Spend) -> AgentResult:
         cfg = self.config
-        system = build_system_prompt(self.business_name, self.self_slug, self.today or date.today())
+        system = build_system_prompt(
+            self.business_name, self.self_slug, self.today or date.today(), cfg.role
+        )
         tools = self.registry.definitions(cfg.allowed_tools)
         messages: list[dict[str, Any]] = [{"role": "user", "content": question}]
 
-        usage = Usage()
+        usage = Usage()  # this agent's own model calls
         cost: Decimal | None = Decimal(0)
         tool_calls = 0
         turns = 0
+
+        def total_usage() -> Usage:
+            return usage + spend.usage
+
+        def total_cost() -> Decimal | None:
+            return cost + spend.cost if cost is not None and spend.cost is not None else None
 
         with self.tracer.span("request", cfg.name, self._label(question)) as request:
 
@@ -100,8 +119,8 @@ class Agent:
                     text=text,
                     turns=turns,
                     tool_calls=tool_calls,
-                    usage=usage,
-                    cost_usd=cost,
+                    usage=total_usage(),
+                    cost_usd=total_cost(),
                     trace_id=request.trace_id,
                     detail=detail,
                     messages=messages,
@@ -128,12 +147,15 @@ class Agent:
                     return finish(
                         "error", detail=f"unexpected stop_reason {response.stop_reason!r}"
                     )
-                if over := self._over_budget(usage, cost):
+                if over := self._over_budget(total_usage(), total_cost()):
                     return finish("budget", detail=over)
 
                 results = self._run_tools(response.tool_calls, request)
                 tool_calls += len(results)
                 messages.append({"role": "user", "content": _tool_result_blocks(results)})
+                # Delegates may have spent a lot during that round: stop before the next call.
+                if over := self._over_budget(total_usage(), total_cost()):
+                    return finish("budget", detail=over)
 
             return finish("max_turns", detail=f"no final answer after {cfg.max_turns} turns")
 
@@ -175,8 +197,12 @@ class Agent:
         if len(calls) == 1:
             return [(calls[0], self._run_tool(calls[0], request))]
         workers = min(len(calls), self.config.max_parallel_tools)
+        # Each worker runs in a copy of this context so tools see this request's spend tracker.
+        contexts = [contextvars.copy_context() for _ in calls]
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="agent-tool") as pool:
-            outcomes = list(pool.map(lambda c: self._run_tool(c, request), calls))
+            outcomes = list(
+                pool.map(lambda ctx, c: ctx.run(self._run_tool, c, request), contexts, calls)
+            )
         return list(zip(calls, outcomes, strict=True))  # order matches the model's request
 
     def _run_tool(self, call: ToolCall, request: Span) -> ToolResult:

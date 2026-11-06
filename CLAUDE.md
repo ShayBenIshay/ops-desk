@@ -105,15 +105,45 @@ Known limits:
 - A trailing comment on a one-line flow entry makes it non-editable (reported by `doctor`).
 - Only `payments.yaml` and `tasks.yaml` have propose tools; hours, leads and reminders are read-only.
 
-- **3 Multi-agent** (next): orchestrator + specialists (Finance, Planner, Comms, Infra), per-agent
-  model setting; a local-LLM provider adapter fits here.
+- **3 Multi-agent**: built and tested offline (scripted models); not yet run live. Details below.
+  A local-LLM provider adapter is deliberately skipped for now (a nice add-on later; the `LLM`
+  interface is the seam).
 - **4 Monitoring**: alerts via the existing Telegram notifier (cost, errors, denials, latency),
   small dashboard.
 - **5 Hardening**: prompt-injection tests (a string is planted in Acme `clients/juniper-cafe.md`)
   and an eval harness.
-- **6 Stretch**: tenant-scoped customer-facing agent.
+- **6 Optional**: tenant-scoped customer-facing agent. Not required; decide after phase 5.
 
-### Phase 3 starting notes
+### Wanted later: a UI (not a phase)
+
+The user wants a UI over the agents, clients, tasks, payments and so on, with dashboards and
+monitoring. It is deliberately not designed or scheduled: do not add it as a phase or start it
+unprompted. It needs to be designed together with the user when the time comes, and it should be
+broken into small, independently useful slices.
+
+### Phase 3 as built
+
+- **Shape**: `agents:` in the config (instead of `agent:`) runs a `desk` plus specialists. The desk
+  has no data tools: its only tools are `ask_finance` / `ask_planner` (`tools/delegate.py`), read
+  tier. Without `agents:` the single `main` agent works as before. Example:
+  `examples/acme-agency/ops-desk.desk.config.yaml`.
+- **Specialists are defined by the engine** (`agent/specialists.py`: finance, planner), including
+  their prompts. A deployment chooses which run, their model/budget (`agents:`) and their tools
+  (`policy:`). Comms and Infra are deliberately not built (no data or tools for them yet).
+- **Policy checks** (`app.py`): the desk is read-tier and holds only `ask_*` tools; a specialist
+  cannot delegate; a data file's propose tools belong to one agent only (finance owns payments,
+  planner owns tasks); every configured agent needs a policy entry; no policy fails closed.
+- **Trace**: a specialist's run nests under the desk's `ask_*` tool_call span in one trace (the
+  registry runs handlers in a copy of the caller's context). Every span carries the agent name.
+- **Budget**: each agent has its own `max_cost_usd`; the desk's also counts what its specialists
+  spent (`agent/spend.py`). Parallel `ask_*` calls in one turn run on threads.
+- **Models**: desk `claude-haiku-4-5`, specialists `claude-sonnet-5-5`. Haiku 4.5 rejects the
+  `effort` parameter, so `AnthropicLLM` leaves it out for it. `--model/--effort` on `ask` are
+  refused for a desk config.
+- **A deployment's own config** needs: `agents:` with desk/finance/planner, and policy entries for
+  all three (see the example). `private/bb.config.yaml` has not been updated.
+
+### Phase 3 starting notes (written before the build, kept for context)
 
 - Policy is already keyed by agent name and `Gateway.check(agent, tool, args)` already receives
   it. What is still single-agent: `AGENT_NAME = "main"` in `app.py`, `resolve_policy` requiring a

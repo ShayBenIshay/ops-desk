@@ -64,6 +64,14 @@ class LLM(Protocol):
     ) -> LLMResponse: ...
 
 
+# Models that reject ``output_config.effort`` with a 400, matched by prefix.
+_NO_EFFORT = ("claude-haiku-4-5",)
+
+
+def supports_effort(model: str) -> bool:
+    return not model.startswith(_NO_EFFORT)
+
+
 class AnthropicLLM:
     """Claude via the official SDK (``client.messages.create``)."""
 
@@ -93,8 +101,9 @@ class AnthropicLLM:
             "max_tokens": self.max_tokens,
             "system": system,
             "messages": messages,
-            "output_config": {"effort": self.effort},
         }
+        if supports_effort(self.model):  # the setting is ignored for models that reject it
+            params["output_config"] = {"effort": self.effort}
         if tools:
             params["tools"] = tools
         if self.cache:

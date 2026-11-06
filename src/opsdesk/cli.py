@@ -25,13 +25,21 @@ def _cmd_ask(args: argparse.Namespace) -> int:
         return 1
     config = load_config(config_path)
     overrides = {k: v for k, v in (("model", args.model), ("effort", args.effort)) if v}
+    if overrides and config.agents is not None:
+        print(
+            "error: --model/--effort apply to a single agent; set each agent's model under "
+            "'agents:' in the config",
+            file=sys.stderr,
+        )
+        return 1
     if overrides:
         config = config.model_copy(update={"agent": config.agent.model_copy(update=overrides)})
 
     from anthropic import AnthropicError  # imported here: only `ask` needs the SDK
 
     try:
-        agent = build_agent(config, llm=make_llm(config))
+        # A desk builds one model per agent from the config; a single agent gets its one model.
+        agent = build_agent(config, llm=None if config.agents else make_llm(config))
         result = agent.run(" ".join(args.question))
     except (AnthropicError, TypeError) as exc:
         # With no credentials at all the SDK raises a bare TypeError at request time, not an

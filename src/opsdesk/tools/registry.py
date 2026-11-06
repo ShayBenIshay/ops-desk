@@ -7,6 +7,7 @@ problem, try something else).
 
 from __future__ import annotations
 
+import contextvars
 import json
 import time
 from collections.abc import Callable
@@ -150,7 +151,9 @@ class ToolRegistry:
                 "error", error=f"Invalid arguments for '{name}': {problems}", decision=decision
             )
 
-        future = self._pool.submit(tool.handler, args)
+        # The handler runs on a pool thread; copying the context lets it see the caller's current
+        # trace span (and per-request spend), which is how a delegated agent nests under its caller.
+        future = self._pool.submit(contextvars.copy_context().run, tool.handler, args)
         try:
             data = future.result(timeout=tool.timeout_s)
         except FutureTimeout:

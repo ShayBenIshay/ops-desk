@@ -31,6 +31,14 @@ from opsdesk.yaml_edit import (
 TASKS_FILE = "tasks.yaml"
 PAYMENTS_FILE = "payments.yaml"
 
+# Which data file each propose tool writes to. With several agents, a policy may give the tools of
+# one file to only one agent (see ``resolve_policy``): proposals on the same file would conflict.
+PROPOSE_TOOL_FILES = {
+    "propose_task_update": TASKS_FILE,
+    "propose_task_updates": TASKS_FILE,
+    "propose_payment_correction": PAYMENTS_FILE,
+}
+
 _DATE = r"^\d{4}-\d{2}-\d{2}$"
 
 

@@ -78,6 +78,8 @@ def _cost(value: Decimal | None) -> str:
 
 def _line(e: TraceEvent) -> str:
     parts = [e.kind, e.name]
+    if e.kind == "request" and e.parent_span_id:
+        parts = [e.kind, f"({e.agent})", e.name]  # a delegated agent's run, nested in its caller's
     if e.outcome and e.outcome != "ok" or e.kind == "policy_decision":
         parts.append(f"[{e.outcome}]")
     parts.append(_ms(e.latency_ms) if e.kind != "policy_decision" else "")

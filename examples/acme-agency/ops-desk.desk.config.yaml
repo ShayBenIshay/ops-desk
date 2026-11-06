@@ -1,0 +1,54 @@
+# Acme Agency as a desk with two specialists (phase 3). The same data and house rules as
+# ops-desk.config.yaml; what changes is who does the work.
+data_dir: data
+proposals_dir: proposals   # diffs the specialists file for review; kept outside data_dir
+self_entity:
+  slug: acme-internal
+  profile: acme-internal.md
+
+# The desk routes and relays; the specialists read the data and file proposals. Each has its own
+# model and its own per-request budget. The desk's budget also covers what its specialists spend.
+agents:
+  desk:
+    model: claude-haiku-4-5
+    max_turns: 6
+    max_cost_usd: 0.50
+  finance:
+    model: claude-sonnet-5-5
+    effort: medium
+    max_cost_usd: 0.30
+  planner:
+    model: claude-sonnet-5-5
+    effort: medium
+    max_cost_usd: 0.30
+
+policy:
+  agents:
+    desk:                       # no data tools and no writes: it can only ask a specialist
+      max_risk: read
+      tools: [ask_finance, ask_planner]
+    finance:                    # owns payments.yaml
+      max_risk: propose
+      tools:
+        - list_clients
+        - get_client
+        - get_engagements
+        - list_payments
+        - compute_balance
+        - hours_summary
+        - propose_payment_correction
+    planner:                    # owns tasks.yaml
+      max_risk: propose
+      tools:
+        - list_clients
+        - get_client
+        - list_tasks
+        - list_reminders
+        - propose_task_update
+        - propose_task_updates
+  rules:
+    confirmed-payments-settled: {files: [payments.yaml]}
+    no-agent-receipts: {files: [payments.yaml]}
+    closed-tasks-append-only: {files: [tasks.yaml]}
+    append-only: {files: [hours.yaml]}
+    leads-manual-close: {files: [leads.yaml]}

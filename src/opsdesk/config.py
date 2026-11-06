@@ -6,9 +6,10 @@ from decimal import Decimal
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from opsdesk.agent.llm import Effort
+from opsdesk.agent.specialists import DESK, SPECIALISTS
 from opsdesk.policy import Policy
 from opsdesk.tracing.events import ArgsMode
 
@@ -35,13 +36,34 @@ class AgentSettings(BaseModel):
 class Config(BaseModel):
     data_dir: Path
     self_entity: SelfEntityConfig
+    # One agent that answers everything (phases 1-2), configured here...
     agent: AgentSettings = AgentSettings()
+    # ...or a desk that delegates to specialists (phase 3). Keys are "desk" plus one or more of
+    # the engine's specialists; each has its own model and budget. When set, `agent` is unused.
+    agents: dict[str, AgentSettings] | None = None
     trace: TraceConfig = TraceConfig()
     # Where proposed diffs are filed. Must be outside data_dir: agents never write to the data.
     proposals_dir: Path = Path("proposals")
     pricing_file: Path | None = None  # overrides the price table shipped with the package
     # None means "not configured": the app falls back to the read-only default, never allow-all.
     policy: Policy | None = None
+
+    @model_validator(mode="after")
+    def _check_agents(self) -> Config:
+        if self.agents is None:
+            return self
+        unknown = sorted(set(self.agents) - {DESK} - set(SPECIALISTS))
+        if unknown:
+            raise ValueError(f"agents has unknown names {unknown}; known: {_known()}")
+        if DESK not in self.agents:
+            raise ValueError(f"agents needs a '{DESK}' entry")
+        if len(self.agents) < 2:
+            raise ValueError("agents needs at least one specialist besides the desk")
+        return self
+
+
+def _known() -> list[str]:
+    return [DESK, *SPECIALISTS]
 
 
 def load_config(path: Path | str) -> Config:
