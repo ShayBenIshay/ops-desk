@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Proposals - Ops Desk{% endblock %}
+{% block body %}
+<h1>Proposals</h1>
+<p class="sub">Changes the agents have proposed. Metadata only: the diff and the reason stay in the CLI
+(<code>opsdesk proposals show &lt;id&gt;</code>), where you review and apply them. This page never changes anything.</p>
+{% if unreadable %}
+<p class="err">Some proposal files could not be read; run <code>opsdesk proposals list</code>.</p>
+{% endif %}
+{% if not rows %}
+<p>No proposals filed.</p>
+{% else %}
+<div class="scroll">
+<table>
+  <thead><tr>
+    <th>Filed ({{ tz_name }})</th><th>Proposal</th><th>Tool</th><th>File</th><th>Status</th><th class="num">Change</th>
+  </tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr>
+    <td class="mono">{{ r.created|local }}</td>
+    <td class="mono">{{ r.id }}</td>
+    <td class="mono">{{ r.tool }}</td>
+    <td class="mono">{{ r.file }}</td>
+    <td>
+      {% if r.status == "applied" %}<span class="badge ok">{{ r.status }}</span>
+      {% elif r.status.startswith("pending") %}<span class="badge warn">{{ r.status }}</span>
+      {% elif r.status == "stale" %}<span class="badge bad">{{ r.status }}</span>
+      {% else %}<span class="badge none">{{ r.status }}</span>{% endif %}
+    </td>
+    <td class="num">+{{ r.added }} / -{{ r.removed }} lines</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

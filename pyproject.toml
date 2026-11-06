@@ -9,13 +9,18 @@ dependencies = [
     "anthropic>=0.40",
     "pydantic>=2.7",
     "pyyaml>=6.0",
+    "tzdata>=2024.1",  # time zones on Windows, which ships no zone database
 ]
+
+[project.optional-dependencies]
+web = ["flask>=3.0"]  # the read-only dashboard (`opsdesk serve`)
 
 [project.scripts]
 opsdesk = "opsdesk.cli:main"
 
 [dependency-groups]
 dev = [
+    "flask>=3.0",
     "pytest>=8.0",
     "ruff>=0.6",
 ]

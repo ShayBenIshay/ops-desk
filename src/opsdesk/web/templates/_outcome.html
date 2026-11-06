@@ -1,0 +1,6 @@
+{% macro outcome(value) -%}
+  {%- if value == "ok" -%}<span class="badge ok">ok</span>
+  {%- elif value in ("error", "timeout", "denied") -%}<span class="badge bad">{{ value }}</span>
+  {%- elif value -%}<span class="badge warn">{{ value }}</span>
+  {%- else -%}<span class="badge none">-</span>{%- endif -%}
+{%- endmacro %}

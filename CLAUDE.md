@@ -49,8 +49,21 @@ policy. `examples/acme-agency/` is a fully synthetic deployment.
 - Record money received (the user's command, an agent can never do it):
   `uv run opsdesk proposals confirm-payment [number] [--received YYYY-MM-DD] --config <config>`;
   with no number it lists the expected payments. It files a proposal like any other.
+- Alerts (read-only unless `--send`): `uv run opsdesk alerts check --config <config> [--days N |
+  --since YYYY-MM-DD] [--send | --dry-run]`. Lists what fires (exit 2 if any, 0 if none); `--send`
+  also sends the ones not sent before to Telegram (needs `TELEGRAM_BOT_TOKEN` and
+  `TELEGRAM_CHAT_ID`, so `uv run --env-file .env ...`); `--dry-run` shows what would be sent.
+- Dashboard (read-only, this machine only): `uv run opsdesk serve --config <config> [--port 8765]`,
+  then open http://127.0.0.1:8765. Needs the web extra: `uv sync --extra web`. `--host` refuses
+  anything but localhost.
+- A running `opsdesk serve` locks `.venv\Scripts\opsdesk.exe`, so `uv sync` (and any `uv run` that
+  has to re-sync after a `pyproject.toml` change) fails with "cannot access the file". Stop the
+  server first (Ctrl+C in its window), or use `uv run --no-sync`. When stopping one from a script,
+  kill the whole chain (`uv.exe`, `opsdesk.exe`, both `python` processes), or a stale copy keeps
+  answering with old code.
 - Multi-line commit messages: write to a file and use `git commit -F <file>` (PowerShell 5.1
-  mangles heredocs).
+  mangles heredocs). The Bash tool also chokes on long quoted heredocs: write helper scripts with
+  the Write tool instead.
 
 ## Layout
 
@@ -61,7 +74,9 @@ content), `tools/` (`registry.py`, read tools in `builtin.py`, propose-tier tool
 deny by default), `rules.py` (change-level rules on a diff), `proposals.py` (`ProposalService`,
 store, statuses), `yaml_edit.py` (line-level edits that leave every other byte alone),
 `confirm.py` (the human-only "payment received" proposal), `doctor.py`, `tracing/`, `agent/` (llm boundary, loop, prompt, scripted test model), `app.py`,
-`cli.py`, `config.py`, `evals/` (`cases.py` case format, `checks.py`, `runner.py`, `report.py`).
+`cli.py`, `config.py`, `evals/` (`cases.py` case format, `checks.py`, `runner.py`, `report.py`),
+`alerts.py` (alert rules, pure), `notify.py` (Telegram delivery and sent-state), `timeutil.py`
+(time zones), `web/` (the Flask dashboard: `app.py`, `data.py`, `access.py`, `templates/`).
 
 ## Status and plan
 
@@ -113,8 +128,7 @@ Known limits:
 - **3 Multi-agent**: built and tested offline (scripted models); not yet run live. Details below.
   A local-LLM provider adapter is deliberately skipped for now (a nice add-on later; the `LLM`
   interface is the seam).
-- **4 Monitoring**: alerts via the existing Telegram notifier (cost, errors, denials, latency),
-  small dashboard.
+- **4 Monitoring**: done, see "Phase 4 as built" below.
 - **5 Hardening**: done, see "Phase 5 as built" below.
 - **6 Optional**: tenant-scoped customer-facing agent. Not required; decide after phase 5.
 
@@ -161,12 +175,86 @@ Prompt-injection tests and an eval harness. Verified offline and live (synthetic
   answer fails one, read it with `--show-answers` and widen the list. There is no read tool for
   leads, so poisoned lead notes cannot reach a model today. Evals never run on `private/`.
 
+### Phase 4 as built
+
+Alerts, Telegram delivery and a read-only dashboard. Verified offline (fakes for HTTP and the
+notifier), one live Telegram message (synthetic alerts, no data in the text), and in a browser on
+the synthetic traces.
+
+- **Alert rules** (`alerts.py`, pure: events + thresholds in, alerts out; the `alerts:` config
+  section, any threshold `null` or switch `false` turns a rule off): `request-cost` (default $0.25
+  per request), `daily-cost` (default $5.00 per day), `latency` (default 120 s, top-level request
+  only), `error` (a request or model call ended in error/timeout; one alert per trace) and `denial`
+  (the gateway refused a tool call; counted from `policy_decision` spans named `deny`, so a denial
+  is not counted twice). A tool that returns a readable error (unknown client, refused write) is
+  normal and does not alert. Each alert has a stable `key` used for dedup.
+- **Alert text is built only from kind, agent, numbers and policy rule names.** Never the request
+  name (that is the question in `args: full`), an `error` string, a tool result or a client name,
+  because it leaves the machine. A test plants such text and checks it never appears.
+- **Delivery** (`notify.py`, copied in approach from BusinessBrain's notifier, not imported): stdlib
+  `urllib`, `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` from the environment (a separate bot, messages
+  start `ops-desk:`). Sent keys go in `alerts.state_file` (default `alerts-sent.json` next to the
+  config, gitignored) and are recorded only after Telegram accepts the message, so a failed send
+  retries next time and a sent one never repeats. Failures report the error kind (`URLError`),
+  never its text: that text can contain the URL, which contains the token.
+- **When it runs**: nothing in the background. `alerts check --send` (run it from Task Scheduler or
+  cron for unattended use) and, opt-in, `alerts.send_after_ask: true` (off by default) sends today's
+  new alerts after an `ask`; a send failure there is a warning on stderr, never a failed ask.
+- **Time zone** (`timeutil.py`): `timezone:` in the config (IANA name; default `UTC`, an unknown
+  name is refused naming the field). It sets the times shown (dashboard, `alerts check`, Telegram)
+  and where a "day" starts (the daily cost limit, "today" and the 7-day table on the overview).
+  Stored timestamps and the JSON API stay UTC, so keys and ordering never depend on the zone. Needs
+  the `tzdata` package on Windows (a dependency). Changing the zone changes the `daily-cost` keys,
+  so a day's alert can be sent once more.
+- **Dashboard** (`web/`, Flask as the optional `web` extra, also in the dev group so tests run):
+  server-rendered pages over the trace files and the proposal store, all GET, nothing writes.
+  `/` overview (today's cost next to the daily limit, requests, errors, denials, a 7-day table with
+  cost bars, cost by agent and by model, recent alerts with sent / not sent, pending proposals),
+  `/traces` and `/traces/<id or prefix>` (span tree with arguments and meta, shown in full as the
+  user chose), `/proposals` (metadata only: id, time, tool, file, status, conflicts, +/- line
+  counts; never a rationale or a diff, which hold record text and stay in `opsdesk proposals show`),
+  and JSON under `/api/` (`overview`, `traces`, `traces/<id>`, `proposals`; money as strings).
+  Page data is built in `web/data.py` as plain dicts, so a future React front end only replaces the
+  templates.
+- **The gate** (`web/access.py`): every request passes one `before_request` check: the client must
+  be loopback and the `Host` header must be localhost (stops DNS rebinding). Each route is tagged
+  `@access.page()` (tier `open`); a route with no tier, or a tier that has no login yet, is refused
+  with 403. When a login exists, the sensitive tier (clients, payments, proposal diffs) is checked
+  there and nowhere else. `opsdesk serve --host <anything not localhost>` refuses to start. Recorded
+  text is HTML-escaped (tested with a planted `<script>`), and responses carry `Cache-Control:
+  no-store`, `nosniff` and a CSP with no scripts.
+- **Found along the way**: Windows ships no time zone database (hence the `tzdata` dependency); a
+  stopped `opsdesk serve` can leave a copy running and a running one blocks `uv sync` (see
+  Commands); the day boundary for alerts and the overview had to follow the same zone as the
+  displayed times, or "today" would disagree with the clock.
+- **Deployment config**: a deployment gets local time by adding `timezone: <IANA name>` to its own
+  config (the Acme examples use `Asia/Jerusalem`; `private/bb.config.yaml` is the user's to edit).
+  Thresholds can be tuned under `alerts:`.
+- **Limits**: the server is Werkzeug's development server, fine for localhost, not for exposure.
+  Nothing is exposed beyond localhost on purpose: phone access needs real auth first (see below).
+  The first `alerts check --send` on a long trace history sends everything in the window
+  (`--days`, default 7) as one message, so check with `--dry-run` first. Traces recorded with
+  `args: full` show their question text and arguments on the dashboard.
+
 ### Wanted later: a UI (not a phase)
 
 The user wants a UI over the agents, clients, tasks, payments and so on, with dashboards and
-monitoring. It is deliberately not designed or scheduled: do not add it as a phase or start it
-unprompted. It needs to be designed together with the user when the time comes, and it should be
-broken into small, independently useful slices.
+monitoring. The phase 4 dashboard is its first slice (read-only, localhost, traces, overview,
+proposal metadata). Everything beyond that is deliberately not designed or scheduled: do not add it
+as a phase or start it unprompted. It needs to be designed together with the user when the time
+comes, and it should be broken into small, independently useful slices.
+
+Already discussed and agreed with the user (build on this, do not re-argue it):
+
+- Server-rendered Python (Flask) first; React only if the "operate" half later needs rich
+  interactivity. The data layer returns plain data and a JSON API exists, so only the front end
+  would be replaced.
+- Next slices, each needing the user's go-ahead: pages for clients, payments and tasks (these show
+  real business data, so they are the **sensitive tier** behind a login), and proposal diffs.
+- The user wants to use it from their phone eventually, mainly to tell agents what to work on while
+  away. That is a different category from read-only: it needs real auth before anything leaves
+  localhost, and it must keep the rule that an agent only files proposals and the user applies them
+  deliberately. Not urgent.
 
 ### Phase 3 as built
 

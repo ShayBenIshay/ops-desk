@@ -1,4 +1,4 @@
-"""Command line entry point: `opsdesk ask`, and `trace` / `proposals` with `list|show`."""
+"""Command line entry point: `ask`, `trace` and `proposals` (`list|show`), `alerts check`."""
 
 from __future__ import annotations
 
@@ -6,14 +6,18 @@ import argparse
 import os
 import sys
 from collections.abc import Sequence
+from datetime import timedelta
 from pathlib import Path
 
+from opsdesk import notify, web
 from opsdesk.adapters.yaml_kb import YamlKb
+from opsdesk.alerts import Alert, evaluate
 from opsdesk.app import build_agent, human_service, make_llm
-from opsdesk.config import load_config
+from opsdesk.config import Config, load_config
 from opsdesk.confirm import ConfirmError, list_expected, propose_confirmation
 from opsdesk.doctor import run_doctor
 from opsdesk.proposals import ProposalStore, proposal_statuses
+from opsdesk.timeutil import local_day, local_stamp, today_in, zone_name
 from opsdesk.tracing.sinks import read_events
 from opsdesk.tracing.view import list_traces, render_tree, resolve_trace_id
 
@@ -63,6 +67,8 @@ def _cmd_ask(args: argparse.Namespace) -> int:
     if args.trace:
         events = read_events(config.trace.dir, trace_id=result.trace_id)
         print("\n" + render_tree(events), file=sys.stderr)
+    if config.alerts.send_after_ask:
+        _alert_after_ask(config)
     return 0 if result.status == "ok" else 2
 
 
@@ -226,6 +232,89 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def _alerts_since(config: Config, since: str) -> list[Alert]:
+    """Alerts on or after the local day ``since`` (days follow the config's time zone)."""
+    alerts = evaluate(read_events(config.trace.dir), config.alerts, config.tz)
+    return [a for a in alerts if local_day(a.ts, config.tz) >= since]
+
+
+def _deliver(config: Config, alerts: list[Alert], *, dry_run: bool = False) -> notify.SendResult:
+    """Send the alerts not sent before. Raises NotifyError if Telegram is not set up."""
+    state = config.alerts.state_file
+    notifier = None
+    if not dry_run and notify.new_alerts(alerts, state):  # nothing new: no settings needed
+        notifier = notify.telegram_from_env()
+    today = today_in(config.tz)
+    return notify.send_new(alerts, notifier, state, today, dry_run=dry_run, tz=config.tz)
+
+
+def _alert_after_ask(config: Config) -> None:
+    """Opt-in (``alerts.send_after_ask``). A failure here is a warning, never a failed ask."""
+    try:
+        today = today_in(config.tz).isoformat()
+        error = _deliver(config, _alerts_since(config, today)).error
+    except notify.NotifyError as exc:  # Telegram is not set up
+        error = str(exc)
+    if error:
+        print(f"warning: alert not sent ({error})", file=sys.stderr)
+
+
+def _cmd_alerts_check(args: argparse.Namespace) -> int:
+    config_path = args.config or os.environ.get("OPSDESK_CONFIG")
+    if not config_path:
+        print("error: pass --config or set OPSDESK_CONFIG", file=sys.stderr)
+        return 1
+    config = load_config(config_path)
+    since = args.since or (today_in(config.tz) - timedelta(days=args.days)).isoformat()
+    alerts = _alerts_since(config, since)
+    if not alerts:
+        print(f"no alerts since {since}")
+        return 0
+    for a in alerts:
+        trace = f"  trace {a.trace_id[:8]}" if a.trace_id else ""
+        print(f"{local_stamp(a.ts, config.tz)}  {a.kind:<12}  {a.agent:<9}  {a.message}{trace}")
+    print(f"{len(alerts)} alert(s) since {since} ({zone_name(config.tz)})")
+    if args.send or args.dry_run:
+        try:
+            result = _deliver(config, alerts, dry_run=args.dry_run)
+        except notify.NotifyError as exc:
+            print(f"error: alerts not sent ({exc})", file=sys.stderr)
+            return 1
+        if args.dry_run:
+            print(f"would send {len(result.pending)} new alert(s); nothing sent")
+        elif result.error:
+            print(f"error: alerts not sent ({result.error})", file=sys.stderr)
+            return 1
+        else:
+            print(f"sent {len(result.sent)} new alert(s)")
+    return 2
+
+
+def _cmd_serve(args: argparse.Namespace) -> int:
+    config_path = args.config or os.environ.get("OPSDESK_CONFIG")
+    if not config_path:
+        print("error: pass --config or set OPSDESK_CONFIG", file=sys.stderr)
+        return 1
+    if args.host not in web.LOOPBACK_HOSTS:
+        print(
+            f"error: refusing to listen on {args.host}: the dashboard has no login yet, "
+            "so it only runs on this machine (127.0.0.1)",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        from opsdesk.web.app import create_app  # imported here: Flask is an optional extra
+    except ImportError:
+        print("error: the dashboard needs Flask: run `uv sync --extra web`", file=sys.stderr)
+        return 1
+    app = create_app(load_config(config_path))
+    print(
+        f"dashboard on http://{args.host}:{args.port} (read-only, this machine only; Ctrl+C stops)"
+    )
+    web.serve(app, args.host, args.port)
+    return 0
+
+
 def _is_private(path: Path) -> bool:
     return "private" in path.resolve().parts
 
@@ -320,6 +409,32 @@ def build_parser() -> argparse.ArgumentParser:
     )
     doctor.add_argument("--config", help="deployment config file (or set $OPSDESK_CONFIG)")
     doctor.set_defaults(func=_cmd_doctor)
+
+    alerts = sub.add_parser("alerts", help="check recorded traces against the alert thresholds")
+    alerts_sub = alerts.add_subparsers(dest="alerts_command", required=True)
+    a_check = alerts_sub.add_parser(
+        "check", help="list the alerts that fire (sends nothing; exit 2 if there are any)"
+    )
+    a_check.add_argument("--config", help="deployment config file (or set $OPSDESK_CONFIG)")
+    a_check.add_argument(
+        "--since", help="only alerts on or after this date (YYYY-MM-DD, in the config's time zone)"
+    )
+    a_check.add_argument("--days", type=int, default=7, help="default window when no --since")
+    a_check.add_argument(
+        "--send", action="store_true", help="also send the alerts not sent before to Telegram"
+    )
+    a_check.add_argument(
+        "--dry-run", action="store_true", help="show what --send would send; send nothing"
+    )
+    a_check.set_defaults(func=_cmd_alerts_check)
+
+    serve = sub.add_parser(
+        "serve", help="start the read-only dashboard (localhost only; needs `uv sync --extra web`)"
+    )
+    serve.add_argument("--config", help="deployment config file (or set $OPSDESK_CONFIG)")
+    serve.add_argument("--host", default="127.0.0.1", help="only localhost addresses are allowed")
+    serve.add_argument("--port", type=int, default=8765)
+    serve.set_defaults(func=_cmd_serve)
 
     evals = sub.add_parser(
         "eval",

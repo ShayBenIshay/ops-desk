@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Not found - Ops Desk{% endblock %}
+{% block body %}
+<h1>Not found</h1>
+<p>{{ message }}</p>
+<p><a href="{{ url_for('traces') }}">&larr; All traces</a></p>
+{% endblock %}

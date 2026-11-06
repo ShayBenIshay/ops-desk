@@ -22,3 +22,6 @@ proposals/
 # Private deployment config / data must never live in this repo
 ops-desk.config.local.yaml
 private/
+
+# Runtime output: which alerts were already sent
+alerts-sent.json

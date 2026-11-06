@@ -6,6 +6,10 @@ self_entity:
   slug: acme-internal
   profile: acme-internal.md
 
+# Times shown by the dashboard, alerts and Telegram, and where a "day" starts (the daily cost
+# limit, "today" on the overview). Stored timestamps stay UTC. Default when omitted: UTC.
+timezone: Asia/Jerusalem
+
 # The desk routes and relays; the specialists read the data and file proposals. Each has its own
 # model and its own per-request budget. The desk's budget also covers what its specialists spend.
 agents:

@@ -1,0 +1,132 @@
+"""The dashboard app: read-only pages over the trace files. Start it with ``opsdesk serve``."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from dataclasses import asdict
+from datetime import date
+from typing import Any
+
+from flask import Flask, jsonify, render_template, request
+
+from opsdesk import notify
+from opsdesk.alerts import evaluate
+from opsdesk.config import Config
+from opsdesk.proposals import ProposalStore, proposal_statuses
+from opsdesk.timeutil import local_day, local_stamp, today_in, zone_name
+from opsdesk.tracing.sinks import read_events
+from opsdesk.web import access
+from opsdesk.web.data import overview, proposal_rows, trace_detail, trace_rows
+
+DEFAULT_LIMIT = 50
+MAX_LIMIT = 500
+RECENT_ALERTS = 20
+
+
+def _limit(raw: str | None) -> int:
+    try:
+        return max(1, min(int(raw), MAX_LIMIT)) if raw else DEFAULT_LIMIT
+    except ValueError:
+        return DEFAULT_LIMIT
+
+
+def _ms(value: float | None) -> str:
+    if value is None:
+        return "-"
+    return f"{value / 1000:.1f} s" if value >= 1000 else f"{value:.0f} ms"
+
+
+def _pretty(value: Any) -> str:
+    return json.dumps(value, indent=1, ensure_ascii=False, default=str)
+
+
+def create_app(config: Config, *, today: Callable[[], date] | None = None) -> Flask:
+    """``today`` is for tests; by default it is the current day in the configured zone."""
+    tz = config.tz
+    today = today or (lambda: today_in(tz))
+    app = Flask(__name__, static_folder=None)
+    app.jinja_env.filters.update(
+        ms=_ms, num=lambda n: f"{n or 0:,}", pretty=_pretty, local=lambda ts: local_stamp(ts, tz)
+    )
+    app.jinja_env.globals["tz_name"] = zone_name(tz)
+    access.install(app)
+
+    def proposals() -> tuple[list[dict[str, Any]], bool]:
+        """Proposal metadata rows, and whether some proposal file could not be read."""
+        try:
+            found = ProposalStore(config.proposals_dir).list()
+        except ValueError:  # a damaged proposal file must not take the whole dashboard down
+            return [], True
+        return proposal_rows(found, proposal_statuses(found, config.data_dir)), False
+
+    def overview_data() -> dict[str, Any]:
+        events = read_events(config.trace.dir)
+        data = overview(events, today(), tz=tz)
+        since = data["days"][0]["day"]
+        alerts = [a for a in evaluate(events, config.alerts, tz) if local_day(a.ts, tz) >= since]
+        unsent = {a.key for a in notify.new_alerts(alerts, config.alerts.state_file)}
+        data["alerts"] = [{**asdict(a), "sent": a.key not in unsent} for a in reversed(alerts)][
+            :RECENT_ALERTS
+        ]
+        rows, unreadable = proposals()
+        data["proposals"] = {
+            "total": len(rows),
+            "pending": sum(1 for r in rows if r["status"].startswith("pending")),
+        }
+        data["proposals_unreadable"] = unreadable
+        limit = config.alerts.max_daily_cost_usd
+        data["daily_limit_usd"] = f"{limit:.2f}" if limit is not None else None
+        return data
+
+    @app.get("/")
+    @access.page()
+    def home():
+        return render_template("overview.html", **overview_data())
+
+    @app.get("/api/overview")
+    @access.page()
+    def api_overview():
+        return jsonify(overview_data())
+
+    @app.get("/proposals")
+    @access.page()
+    def proposals_page():
+        rows, unreadable = proposals()
+        return render_template("proposals.html", rows=rows, unreadable=unreadable)
+
+    @app.get("/api/proposals")
+    @access.page()
+    def api_proposals():
+        return jsonify(proposals()[0])
+
+    @app.get("/traces")
+    @access.page()
+    def traces():
+        rows = trace_rows(read_events(config.trace.dir), _limit(request.args.get("limit")))
+        return render_template("traces.html", rows=rows)
+
+    @app.get("/traces/<prefix>")
+    @access.page()
+    def trace(prefix: str):
+        try:
+            detail = trace_detail(read_events(config.trace.dir), prefix)
+        except LookupError as exc:
+            return render_template("error.html", message=str(exc)), 404
+        return render_template("trace.html", **detail)
+
+    @app.get("/api/traces")
+    @access.page()
+    def api_traces():
+        rows = trace_rows(read_events(config.trace.dir), _limit(request.args.get("limit")))
+        return jsonify(rows)
+
+    @app.get("/api/traces/<prefix>")
+    @access.page()
+    def api_trace(prefix: str):
+        try:
+            return jsonify(trace_detail(read_events(config.trace.dir), prefix))
+        except LookupError as exc:
+            return jsonify(error=str(exc)), 404
+
+    return app

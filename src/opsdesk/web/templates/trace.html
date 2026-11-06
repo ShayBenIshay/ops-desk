@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "_outcome.html" import outcome %}
+{% block title %}Trace {{ summary.trace_id }} - Ops Desk{% endblock %}
+{% block body %}
+<p class="muted"><a href="{{ url_for('traces') }}">&larr; All traces</a></p>
+<h1>Trace <span class="mono">{{ summary.trace_id }}</span></h1>
+<p class="sub">{{ summary.ts|local }} {{ tz_name }} &middot; agent {{ summary.agent }}</p>
+
+<dl class="summary">
+  <div><dt>Outcome</dt><dd>{{ outcome(summary.outcome) }}</dd></div>
+  <div><dt>Latency</dt><dd>{{ summary.latency_ms|ms }}</dd></div>
+  <div><dt>Model / tool calls</dt><dd>{{ summary.model_calls }} / {{ summary.tool_calls }}</dd></div>
+  <div><dt>Tokens in / out</dt><dd>{{ summary.input_tokens|num }} / {{ summary.output_tokens|num }}</dd></div>
+  <div><dt>Cost (USD)</dt><dd>{{ summary.cost_usd }}</dd></div>
+  <div><dt>Denials</dt><dd>{{ summary.denials }}</dd></div>
+</dl>
+
+<div class="scroll">
+<table>
+  <thead><tr>
+    <th>Span</th><th>Agent</th><th>Outcome</th><th class="num">Latency</th>
+    <th class="num">Tokens</th><th class="num">Cost (USD)</th><th>Details</th>
+  </tr></thead>
+  <tbody>
+  {% for s in spans %}
+  <tr data-kind="{{ s.kind }}">
+    <td style="padding-left: {{ 12 + s.depth * 22 }}px">
+      <span class="muted">{{ s.kind }}</span> <span class="mono">{{ s.name }}</span>
+    </td>
+    <td>{{ s.agent }}</td>
+    <td>{{ outcome(s.outcome) }}</td>
+    <td class="num">{{ s.latency_ms|ms }}</td>
+    <td class="num">
+      {% if s.kind == "model_call" %}
+        {{ s.input_tokens|num }} / {{ s.output_tokens|num }}
+        {% if s.cache_read_tokens or s.cache_write_tokens %}
+          <br><span class="muted">cache r {{ s.cache_read_tokens|num }} w {{ s.cache_write_tokens|num }}</span>
+        {% endif %}
+      {% endif %}
+    </td>
+    <td class="num">{{ s.cost_usd or "" }}</td>
+    <td>
+      {% if s.error %}<div class="err mono">{{ s.error }}</div>{% endif %}
+      {% if s.args %}
+        <details><summary>arguments</summary><pre>{{ s.args|pretty }}</pre></details>
+      {% elif s.args_hash %}
+        <span class="muted mono">args #{{ s.args_hash }}</span>
+      {% endif %}
+      {% if s.meta %}
+        <details><summary>meta</summary><pre>{{ s.meta|pretty }}</pre></details>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

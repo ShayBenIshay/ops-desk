@@ -5,6 +5,8 @@ self_entity:
   slug: acme-internal      # value used in client_ref/owner to mean "the business itself"
   profile: acme-internal.md
 
+timezone: Asia/Jerusalem   # shown times and where a "day" starts; stored timestamps stay UTC
+
 # Who may call what. Writes are only ever proposals (propose tier): the user applies the diff.
 policy:
   agents:

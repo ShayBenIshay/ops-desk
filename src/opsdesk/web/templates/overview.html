@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% from "_outcome.html" import outcome %}
+{% set t = days[-1] %}
+{% block title %}Overview - Ops Desk{% endblock %}
+{% block body %}
+<h1>Overview</h1>
+<p class="sub">Today is {{ today }} ({{ tz_name }}). Last {{ days|length }} days below. Reload the page to refresh.</p>
+
+<dl class="summary">
+  <div>
+    <dt>Cost today (USD)</dt>
+    <dd>{{ t.cost_usd }}{% if daily_limit_usd %} <span class="muted">of ${{ daily_limit_usd }}</span>{% endif %}</dd>
+  </div>
+  <div><dt>Requests today</dt><dd>{{ t.requests }}</dd></div>
+  <div><dt>Errors today</dt><dd>{% if t.errors %}<span class="badge bad">{{ t.errors }}</span>{% else %}0{% endif %}</dd></div>
+  <div><dt>Denials today</dt><dd>{% if t.denials %}<span class="badge bad">{{ t.denials }}</span>{% else %}0{% endif %}</dd></div>
+  <div><dt>Avg latency ({{ days|length }} d)</dt><dd>{{ avg_latency_ms|ms }}</dd></div>
+  <div>
+    <dt>Pending proposals</dt>
+    <dd><a href="{{ url_for('proposals_page') }}">{{ proposals.pending }}</a> <span class="muted">of {{ proposals.total }}</span></dd>
+  </div>
+</dl>
+
+<h2>Last {{ days|length }} days</h2>
+<div class="scroll">
+<table>
+  <thead><tr>
+    <th>Day ({{ tz_name }})</th><th class="num">Requests</th><th class="num">Errors</th><th class="num">Denials</th>
+    <th class="num">Tokens in / out</th><th class="num">Cost (USD)</th><th></th>
+  </tr></thead>
+  <tbody>
+  {% for d in days|reverse %}
+  <tr>
+    <td class="mono">{{ d.day }}</td>
+    <td class="num">{{ d.requests }}</td>
+    <td class="num">{{ d.errors }}</td>
+    <td class="num">{{ d.denials }}</td>
+    <td class="num">{{ d.input_tokens|num }} / {{ d.output_tokens|num }}</td>
+    <td class="num">{{ d.cost_usd }}</td>
+    <td><div class="bar"><span style="width: {{ d.cost_pct }}%"></span></div></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+  <tfoot><tr>
+    <th>Total</th><th class="num">{{ totals.requests }}</th><th class="num">{{ totals.errors }}</th>
+    <th class="num">{{ totals.denials }}</th>
+    <th class="num">{{ totals.input_tokens|num }} / {{ totals.output_tokens|num }}</th>
+    <th class="num">{{ totals.cost_usd }}</th><th></th>
+  </tr></tfoot>
+</table>
+</div>
+
+<div class="cols">
+  <div>
+    <h2>Cost by agent</h2>
+    {% if by_agent %}
+    <div class="scroll"><table>
+      <thead><tr><th>Agent</th><th class="num">Model calls</th><th class="num">Tokens in / out</th><th class="num">Cost (USD)</th></tr></thead>
+      <tbody>
+      {% for r in by_agent %}
+      <tr><td>{{ r.agent }}</td><td class="num">{{ r.model_calls }}</td>
+          <td class="num">{{ r.input_tokens|num }} / {{ r.output_tokens|num }}</td><td class="num">{{ r.cost_usd }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}<p class="muted">No model calls in this period.</p>{% endif %}
+  </div>
+  <div>
+    <h2>Cost by model</h2>
+    {% if by_model %}
+    <div class="scroll"><table>
+      <thead><tr><th>Model</th><th class="num">Model calls</th><th class="num">Tokens in / out</th><th class="num">Cost (USD)</th></tr></thead>
+      <tbody>
+      {% for r in by_model %}
+      <tr><td class="mono">{{ r.model }}</td><td class="num">{{ r.model_calls }}</td>
+          <td class="num">{{ r.input_tokens|num }} / {{ r.output_tokens|num }}</td><td class="num">{{ r.cost_usd }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}<p class="muted">No model calls in this period.</p>{% endif %}
+  </div>
+</div>
+
+<h2>Recent alerts</h2>
+{% if alerts %}
+<div class="scroll">
+<table>
+  <thead><tr><th>Time ({{ tz_name }})</th><th>Kind</th><th>Agent</th><th>What</th><th>Trace</th><th>Telegram</th></tr></thead>
+  <tbody>
+  {% for a in alerts %}
+  <tr data-alert="{{ a.key }}">
+    <td class="mono">{{ a.ts|local }}</td>
+    <td><span class="badge bad">{{ a.kind }}</span></td>
+    <td>{{ a.agent }}</td>
+    <td>{{ a.message }}</td>
+    <td class="mono">{% if a.trace_id %}<a href="{{ url_for('trace', prefix=a.trace_id) }}">{{ a.trace_id[:12] }}</a>{% endif %}</td>
+    <td>{% if a.sent %}<span class="badge ok">sent</span>{% else %}<span class="badge warn">not sent</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p>No alerts in this period.</p>
+{% endif %}
+{% if proposals_unreadable %}
+<p class="err">Some proposal files could not be read; run <code>opsdesk proposals list</code>.</p>
+{% endif %}
+{% endblock %}
