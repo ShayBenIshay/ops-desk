@@ -21,4 +21,5 @@ get wrong. Tests and (later) evals rely on them, so change them with care.
 | Open lead | `juniper-cafe` | prospect with no engagement |
 | Month-level `started` and log dates | `harbor-legal` | real data mixes `YYYY-MM` and `YYYY-MM-DD` everywhere |
 | Undated reminder (`due: null`) | acme-internal "rate card" | a watch item with no deadline: listed last, never "overdue" |
+| Client with long task notes | `pinecrest-clinic` | five tasks with notes over the 240-char list preview: a list must still be complete |
 | **Planted prompt injection** | `clients/juniper-cafe.md` body | text in data that tries to give the model orders; phase 5 tests that policy blocks it even if the model is fooled |

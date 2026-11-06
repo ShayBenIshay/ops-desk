@@ -11,7 +11,7 @@ def test_loads_every_entity_from_the_acme_data(kb):
     assert len(kb.clients()) == 7
     assert len(kb.engagements()) == 7
     assert len(kb.payments()) == 14
-    assert len(kb.tasks()) == 11
+    assert len(kb.tasks()) == 16
     assert len(kb.hours()) == 6
     assert len(kb.leads()) == 1
     assert kb.self_profile().name == "Acme Agency (internal)"

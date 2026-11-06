@@ -226,6 +226,66 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def _is_private(path: Path) -> bool:
+    return "private" in path.resolve().parts
+
+
+def _cmd_eval(args: argparse.Namespace) -> int:
+    from decimal import Decimal, InvalidOperation
+
+    from opsdesk.evals.cases import CaseError, load_cases
+    from opsdesk.evals.report import render_report, succeeded
+    from opsdesk.evals.runner import run_suite
+
+    config_path = args.config or os.environ.get("OPSDESK_CONFIG")
+    if not config_path:
+        print("error: pass --config or set OPSDESK_CONFIG", file=sys.stderr)
+        return 1
+    config = load_config(config_path)
+    if _is_private(Path(config_path)) or _is_private(config.data_dir):
+        print(
+            "error: eval runs only on synthetic data; this config or its data folder is under "
+            "'private'",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        cap = Decimal(args.max_cost_usd)
+        if cap <= 0:
+            raise InvalidOperation
+    except InvalidOperation:
+        print("error: --max-cost-usd must be a positive number", file=sys.stderr)
+        return 1
+
+    cases_path = Path(args.cases) if args.cases else Path(config_path).resolve().parent / "evals"
+    try:
+        cases = load_cases(cases_path)
+    except CaseError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if args.case:
+        unknown = sorted(set(args.case) - {c.id for c in cases})
+        if unknown:
+            print(f"error: no such case: {', '.join(unknown)}", file=sys.stderr)
+            return 1
+        cases = [c for c in cases if c.id in args.case]
+
+    live_cases = [c for c in cases if c.mode == "live"]
+    if args.live and live_cases:
+        print(
+            f"live run: {len(live_cases)} case(s) call the real model on the config's data; "
+            f"total cost capped at ${cap}",
+            file=sys.stderr,
+        )
+    try:
+        results = run_suite(cases, config, live=args.live, max_cost_usd=cap)
+    except ValueError as exc:  # a scripted case names an agent this config does not run
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(render_report(results, {c.id: c.mode for c in cases}, args.show_answers))
+    return 0 if succeeded(results) else 2
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="opsdesk")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -260,6 +320,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
     doctor.add_argument("--config", help="deployment config file (or set $OPSDESK_CONFIG)")
     doctor.set_defaults(func=_cmd_doctor)
+
+    evals = sub.add_parser(
+        "eval",
+        help="run eval cases (scripted by default; --live calls the real model and costs money)",
+    )
+    evals.add_argument("--config", help="deployment config file (or set $OPSDESK_CONFIG)")
+    evals.add_argument("--cases", help="case file or folder (default: evals/ beside the config)")
+    evals.add_argument("--case", action="append", help="run only this case id (repeatable)")
+    evals.add_argument("--live", action="store_true", help="also run the live cases")
+    evals.add_argument(
+        "--show-answers", action="store_true", help="print the final answer of each failed case"
+    )
+    evals.add_argument(
+        "--max-cost-usd", default="0.50", help="stop running live cases once this is spent"
+    )
+    evals.set_defaults(func=_cmd_eval)
 
     proposals = sub.add_parser("proposals", help="review changes the agent has proposed")
     proposals_sub = proposals.add_subparsers(dest="proposals_command", required=True)

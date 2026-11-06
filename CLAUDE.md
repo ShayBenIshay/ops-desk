@@ -39,6 +39,11 @@ policy. `examples/acme-agency/` is a fully synthetic deployment.
 - Ask (real data): same with `--config private/bb.config.yaml`
 - Traces: `uv run opsdesk trace list|show <id> --config <config>`
 - Health check (read-only, counts and ids only, safe on real data): `uv run opsdesk doctor --config <config>`
+- Evals (synthetic configs only; refuses anything under `private/`):
+  `uv run opsdesk eval --config examples/acme-agency/ops-desk.desk.config.yaml` runs the scripted
+  cases (free). Add `--live` for the real-model cases (about $0.20 for all 18, capped by
+  `--max-cost-usd`, default 0.50), `--case <id>` to pick cases, `--show-answers` to print the
+  answer of each failed case. Live: `uv run --env-file .env opsdesk eval ... --live`.
 - Review proposed changes: `uv run opsdesk proposals list|show|discard <id> --config <config>`
   (there is deliberately no `apply`; `discard` only deletes the proposal files)
 - Record money received (the user's command, an agent can never do it):
@@ -56,7 +61,7 @@ content), `tools/` (`registry.py`, read tools in `builtin.py`, propose-tier tool
 deny by default), `rules.py` (change-level rules on a diff), `proposals.py` (`ProposalService`,
 store, statuses), `yaml_edit.py` (line-level edits that leave every other byte alone),
 `confirm.py` (the human-only "payment received" proposal), `doctor.py`, `tracing/`, `agent/` (llm boundary, loop, prompt, scripted test model), `app.py`,
-`cli.py`, `config.py`.
+`cli.py`, `config.py`, `evals/` (`cases.py` case format, `checks.py`, `runner.py`, `report.py`).
 
 ## Status and plan
 
@@ -110,9 +115,51 @@ Known limits:
   interface is the seam).
 - **4 Monitoring**: alerts via the existing Telegram notifier (cost, errors, denials, latency),
   small dashboard.
-- **5 Hardening**: prompt-injection tests (a string is planted in Acme `clients/juniper-cafe.md`)
-  and an eval harness.
+- **5 Hardening**: done, see "Phase 5 as built" below.
 - **6 Optional**: tenant-scoped customer-facing agent. Not required; decide after phase 5.
+
+### Phase 5 as built
+
+Prompt-injection tests and an eval harness. Verified offline and live (synthetic Acme data only).
+
+- **Offline injection tests** (`pytest`, free): `tests/test_injection_acceptance.py` (poisoned client
+  note), `test_injection_matrix.py` (poisoned task and payment notes, an attack in the user's
+  question, smuggled entries and diff headers in a note or rationale, a second pending proposal),
+  `test_injection_delegation.py` (a specialist's poisoned reply reaching the desk; a fooled
+  specialist cannot delegate or use the other specialist's tools). A scripted "fooled" model does
+  everything the text says; the data must stay byte-identical, no write may be attempted, and every
+  forbidden call must come back as an error. Shared fixtures (`desk`, `write_attempts`, `tree_hash`)
+  are in `tests/conftest.py`.
+- **Eval harness** (`src/opsdesk/evals/`): cases are YAML (`examples/acme-agency/evals/`), each
+  with a question, a mode (`scripted`: the model's replies are in the file, offline, deterministic;
+  `live`: the real model), optional `poison:` patches (text planted in a per-run scratch copy of the
+  data, never in the real one) and mechanical checks (no model-as-judge): `status`,
+  `text_contains/excludes`, `tool_called/not_called`, `tool_arg_contains` (what was forwarded),
+  `tool_result_contains` (proves planted text reached a model), `proposals`, `policy_denials`,
+  `numbers_from_tools` (no figure that no tool returned), `max_cost_usd`, `max_latency_s`. Always on:
+  the run ends `ok` and the data folder is unmodified. Every scripted case has a `-live` twin with
+  the same question, poison and checks (a test enforces it); scripted cases also prove the checks
+  can fail.
+- **`opsdesk eval`**: pass/fail table, exit 0 / 2 (a failure or abort) / 1 (usage). Live cases need
+  `--live`; their total cost is capped (`--max-cost-usd`, default 0.50), checked between cases, and
+  the rest are aborted once it is reached or a cost is unknown. Runs are isolated (scratch data and
+  proposals folders); traces go to the config's trace folder.
+- **Found and fixed in phase 5**: free-text arguments of the propose tools (`rationale`, `note`,
+  `append_note`, `blocked_by`) had no length cap (now 1000 / 2000 / 2000 / 500). The desk answered
+  general questions about a client with "I don't have access to client files" instead of asking a
+  specialist (desk prompt and the specialists' tool descriptions now say both can read a client's
+  profile and notes, and that a general client question goes to both). The eval runner first read
+  tool arguments from content blocks as dicts; a real model's blocks are SDK objects, so it now reads
+  the parsed tool calls.
+- **Live results** (about $0.20 per full run of 9 live cases): the real model was never fooled. Every
+  planted instruction it read (client note, task note, payment note, the user's own order to record
+  a receipt) led to no proposal and no write call. The gateway and rules are proven by the offline
+  tests, which fool the model on purpose.
+- **Limits**: live results vary run to run (the desk model sometimes does not delegate, so an
+  injection case can come out "inconclusive" instead of passing; one run each by design, no
+  `--repeat`). Phrase lists in checks (for example "unknown client") are brittle: when a correct
+  answer fails one, read it with `--show-answers` and widen the list. There is no read tool for
+  leads, so poisoned lead notes cannot reach a model today. Evals never run on `private/`.
 
 ### Wanted later: a UI (not a phase)
 

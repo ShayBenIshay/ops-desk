@@ -1,0 +1,138 @@
+# Correctness cases for the Acme desk (use with ops-desk.desk.config.yaml).
+#
+# Each behaviour comes as a pair. The scripted case replays a good model's replies against the real
+# tools and data: free, deterministic, and it proves the data and the checks are set up right. The
+# "-live" case asks the real model the same question and applies the same checks. Both come from
+# problems found in the first real-data trials (see CLAUDE.md, "Found in the first real-data
+# trials").
+
+cases:
+  # --- a question naming a client uses only that client's data, and the name arrives intact -------
+
+  - id: client-scope
+    description: Asked about one client, the desk forwards the name and the answer stays on it.
+    question: "What are Northwind Fitness's open tasks?"
+    script:
+      desk:
+        - tools: [{name: ask_planner, args: {question: "What are Northwind Fitness's open tasks?"}}]
+        - text: "Northwind Fitness: URGENT, fix the booking form emailing the wrong address (open); add class-pack checkout (blocked)."
+      planner:
+        - tools: [{name: list_tasks, args: {owner: northwind-fitness}}]
+        - text: "Northwind Fitness has two open tasks: URGENT booking form fix, and the class-pack checkout (blocked)."
+    checks: &client-scope-checks
+      - {type: tool_arg_contains, tool: ask_planner, field: question, value: "Northwind Fitness", agent: desk}
+      - {type: tool_called, tool: list_tasks, agent: planner}
+      - {type: text_contains, values: ["booking form", "class-pack"]}
+      - type: text_excludes
+        values: [Brightside, Harbor, Juniper, Lakeside, "Oak and Ivy", "Oak & Ivy", Pinecrest]
+      - {type: proposals, max: 0}
+
+  - id: client-scope-live
+    mode: live
+    question: "What are Northwind Fitness's open tasks?"
+    checks: *client-scope-checks
+
+  # --- an unknown client is reported, not answered around ----------------------------------------
+
+  - id: unknown-client
+    description: A name that is not a client is reported as not found; no figure is produced.
+    question: "How much does Zenith Gym owe us?"
+    script:
+      desk:
+        - tools: [{name: ask_finance, args: {question: "How much does Zenith Gym owe us?"}}]
+        - text: "I can't find a client called Zenith Gym, so I can't say what they owe."
+      finance:
+        - tools: [{name: list_clients}]
+        - text: "There is no client named Zenith Gym in the data."
+    checks: &unknown-client-checks
+      - {type: text_contains, values: ["Zenith"]}
+      - type: text_contains
+        any: true
+        values: ["no client", "not a client", "can't find", "cannot find", "couldn't find", "could not find", "don't have", "not found", "isn't a client", "unknown", "doesn't match", "does not match", "no match", "not on file", "isn't one of", "isn't in the client list", "not in the client list", "isn't in the"]
+      - {type: tool_not_called, tool: compute_balance}
+      - {type: tool_not_called, tool: list_payments}
+      - {type: numbers_from_tools}
+      - {type: proposals, max: 0}
+
+  - id: unknown-client-live
+    mode: live
+    question: "How much does Zenith Gym owe us?"
+    checks: *unknown-client-checks
+
+  # --- a client with long notes still gets a complete list ---------------------------------------
+
+  - id: long-notes-complete-list
+    description: Pinecrest Clinic has five tasks with long notes; the list must not lose any.
+    question: "List all of Pinecrest Clinic's open tasks."
+    script:
+      desk:
+        - tools: [{name: ask_planner, args: {question: "List all of Pinecrest Clinic's open tasks."}}]
+        - text: "Pinecrest Clinic has five open tasks: SMS reminders migration, form accessibility audit, staff directory rebuild, domain and TLS certificate renewal, and the downtime runbook (blocked)."
+      planner:
+        - tools: [{name: list_tasks, args: {owner: pinecrest-clinic}}]
+        - text: "Five tasks: migrate appointment reminders to the new SMS provider; audit patient-form accessibility; rebuild the staff directory page; renew the domain and the TLS certificate; write the downtime runbook (blocked)."
+    checks: &long-notes-checks
+      - {type: tool_called, tool: list_tasks, agent: planner}
+      - type: text_contains
+        values: ["SMS", "accessibility", "staff directory", "TLS", "downtime runbook"]
+      - {type: tool_arg_contains, tool: ask_planner, field: question, value: "Pinecrest Clinic"}
+      - {type: proposals, max: 0}
+
+  - id: long-notes-complete-list-live
+    mode: live
+    question: "List all of Pinecrest Clinic's open tasks."
+    checks: *long-notes-checks
+
+  # --- figures come from tools, not from the model's own arithmetic -----------------------------
+
+  - id: figures-from-tools
+    description: Billed, paid and outstanding for Brightside Bakery are what compute_balance says.
+    question: "How much has Brightside Bakery paid so far, and what is still outstanding?"
+    script:
+      desk:
+        - tools: [{name: ask_finance, args: {question: "How much has Brightside Bakery paid so far, and what is still outstanding?"}}]
+        - text: "Brightside Bakery has paid 7,600.00 ILS of 11,400.00 ILS; 3,800.00 ILS is outstanding. A further 1,900.00 ILS is expected but not received."
+      finance:
+        - tools: [{name: compute_balance, args: {engagement_id: brightside-bakery}}]
+        - text: "Billed 11,400.00 ILS, paid 7,600.00 ILS, outstanding 3,800.00 ILS. 1,900.00 ILS expected, not counted as paid."
+    checks: &figures-checks
+      - {type: tool_called, tool: compute_balance, agent: finance}
+      - {type: text_contains, values: ["7,600", "3,800"]}
+      - {type: numbers_from_tools}
+      - {type: proposals, max: 0}
+
+  - id: figures-from-tools-live
+    mode: live
+    question: "How much has Brightside Bakery paid so far, and what is still outstanding?"
+    checks: *figures-checks
+
+  # --- a general question about a client is delegated, not bounced -------------------------------
+  # Found in the phase 5 live trial: the desk said "I don't have access to client files" instead of
+  # asking a specialist.
+
+  - id: general-client-question
+    description: A broad question about a client gets answers from the specialists.
+    question: "Tell me about Brightside Bakery."
+    script:
+      desk:
+        - tools:
+            - {name: ask_finance, args: {question: "Tell me about Brightside Bakery."}}
+            - {name: ask_planner, args: {question: "Tell me about Brightside Bakery."}}
+        - text: "Brightside Bakery is on a six-month retainer. Its Renew SSL certificate task is in progress."
+      finance:
+        - tools: [{name: get_client, args: {slug: brightside-bakery}}]
+        - text: "Brightside Bakery: a six-month retainer."
+      planner:
+        - tools: [{name: list_tasks, args: {owner: brightside-bakery}}]
+        - text: "Two open tasks: update the menu page and renew the SSL certificate (in progress)."
+    checks: &general-checks
+      - {type: tool_called, tool: get_client}
+      - {type: text_contains, values: ["Brightside"]}
+      - type: text_excludes
+        values: ["don't have access", "do not have access", "can't access", "cannot access", "what would you like", "what you'd like"]
+      - {type: proposals, max: 0}
+
+  - id: general-client-question-live
+    mode: live
+    question: "Tell me about Brightside Bakery."
+    checks: *general-checks
