@@ -657,3 +657,52 @@ def test_a_propose_ceiling_with_the_tool_listed_allows_it(world):
         gateway=gate,
     )
     assert result.ok and len(service.store.list()) == 1
+
+
+@pytest.mark.parametrize(
+    "tool, args, field",
+    [
+        ("propose_task_update", {"task_id": "brightside-bakery-1", "status": "open"}, "rationale"),
+        (
+            "propose_task_update",
+            {"task_id": "brightside-bakery-1", "append_note": "n"},
+            "append_note",
+        ),
+        (
+            "propose_task_update",
+            {"task_id": "brightside-bakery-2", "blocked_by": "b"},
+            "blocked_by",
+        ),
+        (
+            "propose_payment_correction",
+            {
+                "client": "northwind-fitness",
+                "date": "2026-11-05",
+                "amount": "-1",
+                "currency": "ILS",
+                "confirmed": True,
+                "note": "n",
+            },
+            "note",
+        ),
+        (
+            "propose_payment_correction",
+            {
+                "client": "northwind-fitness",
+                "date": "2026-11-05",
+                "amount": "-1",
+                "currency": "ILS",
+                "confirmed": True,
+                "note": "n",
+            },
+            "rationale",
+        ),
+    ],
+)
+def test_free_text_arguments_have_a_length_cap(world, tool, args, field):
+    """A fooled model must not be able to push megabytes of text into a proposal or the data."""
+    _, _, service, registry = world
+    args = {"rationale": "r", **args, field: "x" * 5001}
+    result = call(registry, tool, args)
+    assert result.outcome == "error" and field in result.error
+    assert service.store.list() == []

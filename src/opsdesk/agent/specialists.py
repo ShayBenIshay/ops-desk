@@ -26,8 +26,9 @@ SPECIALISTS: dict[str, Specialist] = {
             "finance",
             "Ask the finance specialist about money: what a client has been billed, paid or still "
             "owes, engagements and rates, expected vs received payments, and hours to bill. It can "
-            "also propose a correction to the payments record (the owner reviews it). Send one "
-            "self-contained question and name the client.",
+            "also propose a correction to the payments record (the owner reviews it). Like the "
+            "planner, it can read a client's profile and notes (contact, service, offer and "
+            "relationship history). Send one self-contained question and name the client.",
             "You are the finance specialist. Your area is clients' engagements, payments, "
             "balances and billable hours. You may propose corrections to the payments record with "
             "propose_payment_correction. You can add an expected payment or reverse an entry, but "
@@ -38,7 +39,9 @@ SPECIALISTS: dict[str, Specialist] = {
             "planner",
             "Ask the planner specialist about work and time: tasks, what is urgent or overdue, "
             "reminders and deadlines. It can also propose changes to tasks (the owner reviews "
-            "them). Send one self-contained question and name the client or owner if there is one.",
+            "them). Like the finance specialist, it can read a client's profile and notes "
+            "(contact, service, offer and relationship history). Send one self-contained "
+            "question and name the client or owner if there is one.",
             "You are the planner. Your area is tasks and reminders. You may propose task changes "
             "with propose_task_update or propose_task_updates (notes are appended, never "
             "rewritten, and done tasks only accept new notes). If asked about money or hours, say "

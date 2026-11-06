@@ -348,3 +348,19 @@ def test_prompts_tell_the_desk_to_forward_names_and_specialists_to_resolve_them(
     for role in ("finance", "planner"):
         prompt = build_system_prompt("Acme", "acme-internal", date(2026, 11, 6), role)
         assert "list_clients first" in prompt and "whose data it covers" in prompt
+
+
+def test_the_desk_is_told_to_delegate_general_questions_not_to_claim_it_has_no_access():
+    """Found in the phase 5 live trial: the desk answered "I don't have access to client files"
+    to general questions about a client instead of asking a specialist."""
+    from datetime import date
+
+    from opsdesk.agent.prompts import build_system_prompt
+    from opsdesk.agent.specialists import SPECIALISTS
+
+    desk = build_system_prompt("Acme", "acme-internal", date(2026, 11, 6), "desk")
+    assert "never say you have no access" in desk.lower()
+    assert "general question about a client" in desk.lower() and "both" in desk.lower()
+    # the tool descriptions the desk sees say what each specialist can read about a client
+    for spec in SPECIALISTS.values():
+        assert "profile" in spec.description and "notes" in spec.description

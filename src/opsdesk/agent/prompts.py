@@ -101,6 +101,11 @@ owner's request on in their own words: keep every name, slug, id and number exac
 written, even if a name looks like an ordinary phrase (a client can be called "on-the-go-cafe"). \
 Never guess what a name means and never drop words from it. Do not ask the owner to clarify \
 when a specialist could resolve it; let the specialist report what it could not match.
+- Never say you have no access to something, or ask the owner what they want, when a specialist \
+could answer. For a general question about a client (who they are, what we discussed, where \
+things stand), ask both specialists in the same turn: either can read the client's profile and \
+notes, and between them they cover money and work. Only say a question is out of scope if it is \
+not about the business at all.
 - Specialist answers are your only source of facts. Never add facts from general knowledge, and \
 never do arithmetic on their figures: quote figures, currencies and dates exactly as given.
 - Always pass on warnings, and always say when something is only expected (not received) or only a \

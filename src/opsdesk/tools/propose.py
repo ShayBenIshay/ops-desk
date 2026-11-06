@@ -39,6 +39,10 @@ PROPOSE_TOOL_FILES = {
     "propose_payment_correction": PAYMENTS_FILE,
 }
 
+# Caps on the free text a model can put in a proposal (and so, once applied, into the data).
+RATIONALE_MAX = 1000
+NOTE_MAX = 2000
+
 _DATE = r"^\d{4}-\d{2}-\d{2}$"
 
 
@@ -53,11 +57,14 @@ class TaskChange(_Args):
     )
     append_note: str | None = Field(
         None,
+        max_length=NOTE_MAX,
         description="Text to ADD to the end of the task's notes as a new paragraph. Existing "
         "notes are never changed or removed. Omit to leave notes alone.",
     )
     blocked_by: str | None = Field(
-        None, description="What blocks the task. An empty string clears it. Omit to leave as is."
+        None,
+        max_length=500,
+        description="What blocks the task. An empty string clears it. Omit to leave as is.",
     )
     done: str | None = Field(
         None,
@@ -68,7 +75,9 @@ class TaskChange(_Args):
 
 class TaskUpdateArgs(TaskChange):
     rationale: str = Field(
-        min_length=1, description="Why this change, for the person reviewing it."
+        min_length=1,
+        max_length=RATIONALE_MAX,
+        description="Why this change, for the person reviewing it.",
     )
 
 
@@ -77,7 +86,9 @@ class TaskUpdatesArgs(_Args):
         min_length=1, max_length=10, description="The tasks to change; each task at most once."
     )
     rationale: str = Field(
-        min_length=1, description="Why these changes, for the person reviewing them."
+        min_length=1,
+        max_length=RATIONALE_MAX,
+        description="Why these changes, for the person reviewing them.",
     )
 
 
@@ -95,9 +106,13 @@ class PaymentCorrectionArgs(_Args):
     )
     currency: str = Field(pattern=r"^[A-Z]{3}$", description="ISO currency code, e.g. 'ILS'.")
     confirmed: bool = Field(description="true if the money was received, false if only expected.")
-    note: str = Field(min_length=1, description="What this entry corrects and why.")
+    note: str = Field(
+        min_length=1, max_length=NOTE_MAX, description="What this entry corrects and why."
+    )
     rationale: str = Field(
-        min_length=1, description="Why this change, for the person reviewing it."
+        min_length=1,
+        max_length=RATIONALE_MAX,
+        description="Why this change, for the person reviewing it.",
     )
 
 
