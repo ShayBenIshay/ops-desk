@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Stage - Ops Desk{% endblock %}
+{% block body %}
+<h1>Stage</h1>
+<p class="sub">
+  <a href="{{ url_for('stage_list') }}">All requests</a> &middot;
+  <span class="mono">{{ trace_id }}</span> &middot;
+  cost {{ summary.cost_usd }} USD &middot; {{ summary.model_calls }} model / {{ summary.tool_calls }} tool calls
+</p>
+<canvas id="stage" width="960" height="420"
+        data-scene-url="{{ url_for('api_stage', prefix=trace_id) }}"
+        data-map-url="{{ url_for('stage_assets', filename='stage-map.json') }}"
+        style="width:100%;max-width:960px;display:block;border:1px solid var(--line);border-radius:8px"></canvas>
+<p style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:960px">
+  <button id="stage-play" type="button">Play</button>
+  <button id="stage-restart" type="button">Restart</button>
+  <label>Speed
+    <select id="stage-speed"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select>
+  </label>
+  <input id="stage-seek" type="range" min="0" max="1000" value="0" aria-label="Position" style="flex:1;min-width:160px">
+</p>
+<p id="stage-status" class="muted" aria-live="polite">loading...</p>
+<script src="{{ url_for('stage_assets', filename='stage-core.js') }}"></script>
+<script src="{{ url_for('stage_assets', filename='stage.js') }}"></script>
+{% endblock %}

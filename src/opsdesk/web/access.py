@@ -17,9 +17,29 @@ LOCAL_ADDRS = {"127.0.0.1", "::1"}
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
 
 
-def page(tier: str = "open") -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+_STRICT = (
+    "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; "
+    "form-action 'none'; frame-ancestors 'none'"
+)
+# Policies a page can opt into by name. Only our own origin, never inline script or a foreign host.
+POLICIES = {
+    "stage": (
+        "default-src 'none'; script-src 'self'; img-src 'self'; connect-src 'self'; "
+        "style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ),
+}
+
+
+def page(
+    tier: str = "open", policy: str | None = None
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Tag a view with its access tier and, optionally, a named content policy (default: strict)."""
+    if policy is not None and policy not in POLICIES:
+        raise ValueError(f"unknown content policy '{policy}'")
+
     def tag(view: Callable[..., Any]) -> Callable[..., Any]:
         view.tier = tier  # type: ignore[attr-defined]
+        view.policy = policy  # type: ignore[attr-defined]
         return view
 
     return tag
@@ -52,8 +72,7 @@ def install(app: Flask) -> None:
     def headers(response):  # type: ignore[no-untyped-def]
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Content-Security-Policy"] = (
-            "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; "
-            "form-action 'none'; frame-ancestors 'none'"
-        )
+        view = app.view_functions.get(request.endpoint or "")
+        name = getattr(view, "policy", None)
+        response.headers["Content-Security-Policy"] = POLICIES[name] if name else _STRICT
         return response

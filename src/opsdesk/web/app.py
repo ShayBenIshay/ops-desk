@@ -6,9 +6,10 @@ import json
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import date
+from pathlib import Path
 from typing import Any
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, abort, jsonify, render_template, request, send_from_directory
 
 from opsdesk import notify
 from opsdesk.alerts import evaluate
@@ -18,6 +19,18 @@ from opsdesk.timeutil import local_day, local_stamp, today_in, zone_name
 from opsdesk.tracing.sinks import read_events
 from opsdesk.web import access
 from opsdesk.web.data import overview, proposal_rows, trace_detail, trace_rows
+from opsdesk.web.stage import build_scene
+
+STAGE_ASSETS = Path(__file__).parent / "static" / "stage"
+# Set here, not guessed from the OS: on Windows a script can come back as text/plain, which
+# `nosniff` then refuses to run.
+STAGE_ASSET_TYPES = {
+    ".js": "text/javascript",
+    ".json": "application/json",
+    ".png": "image/png",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+}
 
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 500
@@ -128,5 +141,38 @@ def create_app(config: Config, *, today: Callable[[], date] | None = None) -> Fl
             return jsonify(trace_detail(read_events(config.trace.dir), prefix))
         except LookupError as exc:
             return jsonify(error=str(exc)), 404
+
+    # --- the replay stage ---------------------------------------------------------------------
+
+    @app.get("/stage")
+    @access.page()
+    def stage_list():
+        rows = trace_rows(read_events(config.trace.dir), _limit(request.args.get("limit")))
+        return render_template("stage_list.html", rows=rows)
+
+    @app.get("/stage/<prefix>")
+    @access.page(policy="stage")
+    def stage_page(prefix: str):
+        try:
+            scene = build_scene(read_events(config.trace.dir), prefix)
+        except LookupError as exc:
+            return render_template("error.html", message=str(exc)), 404
+        return render_template("stage.html", trace_id=scene["trace_id"], summary=scene["summary"])
+
+    @app.get("/api/stage/<prefix>")
+    @access.page()
+    def api_stage(prefix: str):
+        try:
+            return jsonify(build_scene(read_events(config.trace.dir), prefix))
+        except LookupError as exc:
+            return jsonify(error=str(exc)), 404
+
+    @app.get("/stage-assets/<path:filename>")
+    @access.page()
+    def stage_assets(filename: str):
+        mimetype = STAGE_ASSET_TYPES.get(Path(filename).suffix.lower())
+        if mimetype is None:  # only script, data and image files; never html, svg or anything else
+            abort(404)
+        return send_from_directory(STAGE_ASSETS, filename, mimetype=mimetype)
 
     return app

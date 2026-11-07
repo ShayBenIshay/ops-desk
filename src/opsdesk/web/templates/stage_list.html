@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_outcome.html" import outcome %}
+{% block title %}Stage - Ops Desk{% endblock %}
+{% block body %}
+<h1>Stage</h1>
+<p class="sub">Pick a request to watch it replay. Times are {{ tz_name }}. The stage shows agent and tool names only, never the question or any record text.</p>
+{% if not rows %}
+<p>No traces yet. Run <code>opsdesk ask --trace ...</code> and reload.</p>
+{% else %}
+<div class="scroll">
+<table>
+  <thead><tr>
+    <th>Time ({{ tz_name }})</th><th>Agent</th><th>Outcome</th>
+    <th class="num">Model / tool calls</th><th class="num">Cost (USD)</th><th></th>
+  </tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr>
+    <td class="mono">{{ r.ts|local }}</td>
+    <td>{{ r.agent }}</td>
+    <td>{{ outcome(r.outcome) }}</td>
+    <td class="num">{{ r.model_calls }} / {{ r.tool_calls }}</td>
+    <td class="num">{{ r.cost_usd }}</td>
+    <td><a href="{{ url_for('stage_page', prefix=r.trace_id) }}">Watch</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,26 @@
+{
+  "width": 960,
+  "height": 420,
+  "groundY": 340,
+  "fallback": "desk",
+  "visitorOffset": -55,
+  "cast": ["desk", "finance", "planner"],
+  "places": {
+    "outbox": { "x": 90 },
+    "desk": { "x": 290 },
+    "finance": { "x": 530 },
+    "planner": { "x": 790 }
+  },
+  "rooms": [
+    { "id": "outbox", "label": "You (outbox)", "x": 20, "w": 140, "prop": "mailbox" },
+    { "id": "desk", "label": "Desk", "x": 200, "w": 180, "prop": "counter" },
+    { "id": "finance", "label": "Finance", "x": 430, "w": 200, "prop": "ledger" },
+    { "id": "planner", "label": "Planner", "x": 690, "w": 200, "prop": "board" }
+  ],
+  "looks": {
+    "desk": { "color": "#2457c5" },
+    "finance": { "color": "#1f7a3d" },
+    "planner": { "color": "#c46a00" },
+    "default": { "color": "#7a7a74" }
+  }
+}
