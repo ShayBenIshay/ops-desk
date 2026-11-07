@@ -41,8 +41,8 @@ def test_scripted_cases_pass_and_live_ones_are_skipped_without_the_flag(config_f
     code = eval_cmd(config_file)
     out, _ = capsys.readouterr()
     assert code == 0
-    assert out.count("PASS") == 9 and out.count("skip") >= 9
-    assert "9 passed, 0 failed, 9 skipped (live: pass --live), 0 aborted" in out
+    assert out.count("PASS") == 10 and out.count("skip") >= 10
+    assert "10 passed, 0 failed, 10 skipped (live: pass --live), 0 aborted" in out
     assert "live cost $0.0000" in out  # a scripted model's invented token counts are not shown
 
 

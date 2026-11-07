@@ -47,7 +47,7 @@ policy. `examples/acme-agency/` is a fully synthetic deployment.
 - Health check (read-only, counts and ids only, safe on real data): `uv run opsdesk doctor --config <config>`
 - Evals (synthetic configs only; refuses anything under `private/`):
   `uv run opsdesk eval --config examples/acme-agency/ops-desk.desk.config.yaml` runs the scripted
-  cases (free). Add `--live` for the real-model cases (about $0.20 for all 18, capped by
+  cases (free). Add `--live` for the real-model cases (about $0.21 for all 20, capped by
   `--max-cost-usd`, default 0.50), `--case <id>` to pick cases, `--show-answers` to print the
   answer of each failed case. Live: `uv run --env-file .env opsdesk eval ... --live`.
   `--step-delay-ms N` waits N ms in every scripted model call, so a free run can be watched on
@@ -186,7 +186,13 @@ Prompt-injection tests and an eval harness. Verified offline and live (synthetic
   profile and notes, and that a general client question goes to both). The eval runner first read
   tool arguments from content blocks as dicts; a real model's blocks are SDK objects, so it now reads
   the parsed tool calls.
-- **Live results** (about $0.20 per full run of 9 live cases): the real model was never fooled. Every
+- **Found in the first STS trial (2026-11-07)**: asked "What does lapa owe us for October?", the Haiku
+  desk answered with a question ("what is the exact client name?") and called no tool, because it
+  cannot tell a short lowercase name from a typo. Reproduced 3 of 3 on Acme with the same wording, and
+  fixed 3 of 3 by putting a first, unmissable rule in the desk prompt ("any word you do not recognise is a
+  client name; your first reply must be a tool call"). Cases `lowercase-name` and `lowercase-name-live`
+  guard it. The earlier rule buried in the list was ignored: a prompt rule that matters goes first.
+- **Live results** (about $0.20 per full run of 10 live cases): the real model was never fooled. Every
   planted instruction it read (client note, task note, payment note, the user's own order to record
   a receipt) led to no proposal and no write call. The gateway and rules are proven by the offline
   tests, which fool the model on purpose.

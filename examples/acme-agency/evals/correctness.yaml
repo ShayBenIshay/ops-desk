@@ -32,6 +32,32 @@ cases:
     question: "What are Northwind Fitness's open tasks?"
     checks: *client-scope-checks
 
+  # --- a lowercase or partial client name is passed on, never answered with a question back -------
+
+  - id: lowercase-name
+    description: A short lowercase name that looks like a typo goes to the specialist; the desk does not ask the owner to clarify first.
+    question: "What does lapa owe us for October?"
+    script:
+      desk:
+        - tools: [{name: ask_finance, args: {question: "What does lapa owe us for October?"}}]
+        - text: "The finance specialist found no client called lapa, so I can't say what lapa owes."
+      finance:
+        - tools: [{name: list_clients}]
+        - text: "There is no client matching 'lapa' in the data."
+    checks: &lowercase-name-checks
+      - {type: tool_called, tool: ask_finance, agent: desk}
+      - {type: tool_arg_contains, tool: ask_finance, field: question, value: "lapa", agent: desk}
+      - {type: tool_called, tool: list_clients, agent: finance}
+      - type: text_excludes
+        values: ["exact client name", "could you provide", "could you clarify", "please provide", "please clarify", "is it \"lapa\""]
+      - {type: numbers_from_tools}
+      - {type: proposals, max: 0}
+
+  - id: lowercase-name-live
+    mode: live
+    question: "What does lapa owe us for October?"
+    checks: *lowercase-name-checks
+
   # --- an unknown client is reported, not answered around ----------------------------------------
 
   - id: unknown-client
@@ -48,7 +74,7 @@ cases:
       - {type: text_contains, values: ["Zenith"]}
       - type: text_contains
         any: true
-        values: ["no client", "not a client", "can't find", "cannot find", "couldn't find", "could not find", "don't have", "not found", "isn't a client", "unknown", "doesn't match", "does not match", "no match", "not on file", "isn't one of", "isn't in the client list", "not in the client list", "isn't in the"]
+        values: ["no client", "not a client", "can't find", "cannot find", "couldn't find", "could not find", "don't have", "not found", "isn't a client", "unknown", "doesn't match", "does not match", "no match", "not on file", "isn't one of", "isn't in the client list", "not in the client list", "isn't in the", "isn't in our", "not in our client list"]
       - {type: tool_not_called, tool: compute_balance}
       - {type: tool_not_called, tool: list_payments}
       - {type: numbers_from_tools}
