@@ -44,6 +44,8 @@ policy. `examples/acme-agency/` is a fully synthetic deployment.
   cases (free). Add `--live` for the real-model cases (about $0.20 for all 18, capped by
   `--max-cost-usd`, default 0.50), `--case <id>` to pick cases, `--show-answers` to print the
   answer of each failed case. Live: `uv run --env-file .env opsdesk eval ... --live`.
+- Chat (ask in a loop, review proposals; each question independent, `/help` inside):
+  `uv run --env-file .env opsdesk chat --config <config> [--session-max-cost-usd 2.00]`
 - Review proposed changes: `uv run opsdesk proposals list|show|discard <id> --config <config>`
   (there is deliberately no `apply`; `discard` only deletes the proposal files)
 - Record money received (the user's command, an agent can never do it):
@@ -73,7 +75,8 @@ content), `tools/` (`registry.py`, read tools in `builtin.py`, propose-tier tool
 `policy.py` (policy config models: agents, risk tiers, rules), `gateway.py` (`PolicyGateway`,
 deny by default), `rules.py` (change-level rules on a diff), `proposals.py` (`ProposalService`,
 store, statuses), `yaml_edit.py` (line-level edits that leave every other byte alone),
-`confirm.py` (the human-only "payment received" proposal), `doctor.py`, `tracing/`, `agent/` (llm boundary, loop, prompt, scripted test model), `app.py`,
+`chat.py` (the `chat` loop), `render.py` (clean_text, cost footer), `review.py` (proposal
+list/show shared by `proposals` and `chat`), `confirm.py` (the human-only "payment received" proposal), `doctor.py`, `tracing/`, `agent/` (llm boundary, loop, prompt, scripted test model), `app.py`,
 `cli.py`, `config.py`, `evals/` (`cases.py` case format, `checks.py`, `runner.py`, `report.py`),
 `alerts.py` (alert rules, pure), `notify.py` (Telegram delivery and sent-state), `timeutil.py`
 (time zones), `web/` (the Flask dashboard: `app.py`, `data.py`, `access.py`, `stage.py`, `templates/`,
@@ -300,7 +303,8 @@ Stages (each useful alone; 1 and 2 are independent):
    files a PR the same way; tests against a local fake remote; then rewrite the "apply" rules above
    ("merge is the apply").
 5. **Monitoring and UI**: dev alerts (workflow failed, task over cap, PR waiting); dashboard login;
-   then UI slices.
+   then UI slices. Dev-agent events join the stage through its provider interface (see "Stage
+   plan"); no stage work for it before stage 3.
 
 UI idea to design later (the user has more ideas): click a client, ask about it ("X wants a new
 form on his page, how long?"). The page passes the client as structured context (an id, not text
@@ -325,15 +329,16 @@ Already discussed and agreed with the user (build on this, do not re-argue it):
 - The user wants to use it from their phone eventually, mainly to tell agents what to work on while
   away. That is a different category from read-only: it needs real auth before anything leaves
   localhost, and it must keep the rule that an agent only files proposals and the user applies them
-  deliberately. Not urgent.
+  deliberately. Not urgent. Phone priorities, in the user's words: watch what agents are doing, ask
+  the desk, and add the `agent-approved` label / review PRs (GitHub mobile app covers the last one).
 
 ### The stage (UI slice 1, built; agreed with the user 2026-11-07)
 
 The user's idea: each agent is an avatar and a request can be watched as a MapleStory-style
 side-scrolling scene (the desk walks to a specialist, the specialist works, a paper goes to the
 user's outbox, a guard blocks a denied call). Slice 1 is a **replay** of a finished trace, on
-localhost, with placeholder art (boxes drawn in code). Verified offline and in a real browser on
-synthetic traces.
+localhost, with pixel art generated in code (no image files, nothing to license). Verified offline
+and in a real browser on synthetic traces.
 
 - **Scene builder** (`web/stage.py`, pure): spans in, timed steps out (`say`, `walk`, `work`,
   `think`, `paper`, `guard`, `emote`, `coins`). Timing is compressed (fixed step lengths), not the
@@ -350,14 +355,92 @@ synthetic traces.
   no `data:`, no foreign host). Every other page keeps the strict one; a test checks that.
 - **Player**: `static/stage/stage-core.js` is pure (scene + time in, drawing state out, stateless,
   so scrubbing and speed are trivial and tested under Node by `tests/test_stage_core.py`, skipped if
-  Node is missing); `stage.js` draws on a canvas and has the controls; `stage-map.json` holds the
-  layout, so new art or rooms touch no logic.
-- **Not done / next**: real sprites (CC0 packs or generated pixel art, nothing copyrighted: the
-  user chose a MapleStory-like side-scroller, art style still to confirm), per-agent `avatar:`
-  config and a picker, then live mode (needs event streaming, asking from the UI and the login).
-  Rough edges: dark-mode room contrast, the guard overlaps a prop, a single-agent `main` actor
-  stands beside the desk figure, light mode and phone width unchecked, no favicon (a harmless 404).
+  Node is missing); `stage-art.js` is the pixel art (figures with idle/walk/work poses and per-agent
+  colours and accessories, props, all as lists of small rectangles; also pure and Node-tested);
+  `stage.js` draws on a canvas and has the controls; `stage-map.json` holds the layout and the
+  looks, so new art or rooms touch no logic. Real PNG sprites (a CC0 pack) could replace the draw
+  step later; the map and core would not change.
+- **Not done / next**: see "Stage plan" below. The MapleStory look is no longer firm: a top-down
+  office is tried next to it (slice 4). Nothing copyrighted goes in the repo. Rough edges:
+  dark-mode room contrast, a single-agent `main` actor stands beside the desk figure, light mode and
+  phone width unchecked, no favicon (a harmless 404).
 - Do not start the next slices unprompted; present a design first, as usual.
+
+### Stage plan (agreed 2026-11-07; nothing below is built)
+
+Ideas taken from two MIT projects, reviewed by the user. From `harishkotra/agent-office` (presentation
+only): click-to-follow plus an inspector, persistent emote bubbles, a layout editor saved as JSON,
+a recap card, eval-as-game, meters driven by real numbers only. Skipped: autonomous think loops,
+agents hiring agents, `code_execute`, personalities, random meters. From `pablodelucca/pixel-agents`:
+one normalized event model, a "needs you" bubble, a tile office with BFS pathfinding, asset
+manifests, a provider interface. Pixel Agents itself cannot show ops-desk (it reads Claude Code CLI
+sessions through hooks); we write our own on the pure, Node-tested core. The goal is unchanged:
+learn by building it by hand (tool layer, gateway, traces, evals), not by rebuilding on MCP.
+
+Decisions (do not re-argue): the stage complements the dashboard (dashboard = numbers and
+monitoring, stage = watch and operate); the inspector and recap live on the stage page; live mode on
+localhost comes before the login; the GitHub dev agent joins the same stage later through a provider
+interface; stage work is independent of the VPS and stays on localhost; art is drawn in code, or
+from CC0/MIT packs whose licence is checked first (Metro City by JIK-A-4 is unchecked, so off).
+
+Slices, each useful alone and needing the user's go-ahead and a design first:
+
+1. **Shared event format**: one `StageEvent` type (`turn_start`, `tool_start`, `tool_end`,
+   `delegate_start`, `delegate_end`, `needs_you` = a proposal was filed or a call denied,
+   `turn_end`). Replay builds it from spans; live will emit it. Must keep the allow-list rule; the
+   planted-text test is extended to every event type.
+2. **Inspector and follow**: click an agent, follow it, side panel with tools, tier, model, cost,
+   denials from the trace. Same page, GET only, strict CSP.
+3. **Recap card** after a replay: steps, cost, delegations, denials, proposals filed. Numbers from
+   the trace, never from model text.
+4. **Top-down prototype** beside the side-scroller: tile map in `stage-map.json`, BFS in the pure
+   core, idle/walk/work/read poses. The user picks one afterwards. Core stays pure.
+5. **Eval-as-game**: replay a scripted injection case and watch the guard block it. Evals still
+   refuse `private/`.
+6. **Live view on localhost**: the tracer emits slice-1 events, streamed over a GET-only channel
+   through the same localhost gate, watching runs started from the CLI. Read-only. Asking from the UI
+   is a separate later slice with its own design (POST route, cost cap, CSRF).
+
+Later: layout editor; dev agent in the stage (with VPS stage 3); login and phone (with the VPS).
+
+### Operate track: terminal session (designed with the user 2026-11-07; items 1 and 2 built)
+
+Not a numbered phase (phase 6 stays "not now"). A front end over pieces that already exist, with no
+dependency on the stage or the VPS.
+
+1. **`opsdesk chat`** (built; `chat.py`, `render.py`, `review.py`): `opsdesk chat --config <config>
+   [--session-max-cost-usd 2.00]` reads a question and runs it through the same agent as `ask`
+   (built once; `Agent.run` keeps no state). Each question is independent: **no memory between
+   questions** (memory raises token cost and the injection surface; it would need its own design,
+   passing earlier answers as quoted, untrusted data). Prints the answer, the cost footer with the
+   session total, and `filed: <id> <file> <tool>` for each proposal the question filed (found by
+   diffing the proposal store before and after; no record text). Same per-run cap and traces;
+   `alerts.send_after_ask` applies after each answered question.
+2. **Slash commands** (built): `/list`, `/show <id>`, `/discard <id>` (asks y/N; EOF means no),
+   `/trace [id]`, `/cost`, `/help`, `/quit`. They come only from the user's typed line and are never
+   sent to the model; an unknown `/x` is an error, not a question. Model text is never read as a
+   command. **There is deliberately no `/apply` and no `/confirm`**: `/show` prints the safe
+   `git -c core.autocrlf=false apply` commands for the user to run, and `confirm-payment` stays its
+   own command in another terminal.
+3. **Dev tasks from the terminal**: not built; comes with VPS stage 3 (`propose_dev_task`, listing).
+   PR review stays on GitHub or `gh`.
+
+Rules the chat keeps:
+
+- Everything printed from a model or a record goes through `render.clean_text`: control characters
+  (ESC, BEL, CR, C1) and bidi overrides are stripped, so a planted note cannot recolor or clear the
+  terminal or fake a prompt line. `ask` uses it too. Tests plant such text.
+- Session cap: checked before each question (the first always runs); the session ends once spent is
+  at or above the cap, or as soon as any question's cost is unknown (the cap cannot be enforced).
+- A failed model call, a stopped run (budget, refusal...) or Ctrl+C mid-question returns to the
+  prompt; Ctrl+C or Ctrl+D at the prompt leaves. Only a failed model call is caught: any other
+  exception is a bug and surfaces.
+- No history file (questions can contain client names). Plain `input()`, no new dependency.
+- Record text (rationale, diff) is printed only by `/show`, on the user's own terminal.
+- `review.py` is shared with `opsdesk proposals list|show|discard` (output unchanged).
+
+Limits: one-line questions only; a question cannot start with `/`; the cap is not enforced across
+separate chat sessions; not yet tried live (first live trial: keep it small and say so).
 
 ### Phase 3 as built
 

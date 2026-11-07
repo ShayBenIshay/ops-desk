@@ -1,4 +1,4 @@
-"""Command line entry point: `ask`, `trace` and `proposals` (`list|show`), `alerts check`."""
+"""Command line entry point: `ask`, `chat`, `trace`, `proposals`, `alerts check` and more."""
 
 from __future__ import annotations
 
@@ -13,10 +13,13 @@ from opsdesk import notify, web
 from opsdesk.adapters.yaml_kb import YamlKb
 from opsdesk.alerts import Alert, evaluate
 from opsdesk.app import build_agent, human_service, make_llm
+from opsdesk.chat import ChatSession
 from opsdesk.config import Config, load_config
 from opsdesk.confirm import ConfirmError, list_expected, propose_confirmation
 from opsdesk.doctor import run_doctor
-from opsdesk.proposals import ProposalStore, proposal_statuses
+from opsdesk.proposals import ProposalStore
+from opsdesk.render import clean_text, footer, model_error_message
+from opsdesk.review import find_proposal, list_lines, show_text
 from opsdesk.timeutil import local_day, local_stamp, today_in, zone_name
 from opsdesk.tracing.sinks import read_events
 from opsdesk.tracing.view import list_traces, render_tree, resolve_trace_id
@@ -39,37 +42,64 @@ def _cmd_ask(args: argparse.Namespace) -> int:
     if overrides:
         config = config.model_copy(update={"agent": config.agent.model_copy(update=overrides)})
 
-    from anthropic import AnthropicError  # imported here: only `ask` needs the SDK
-
     try:
         # A desk builds one model per agent from the config; a single agent gets its one model.
         agent = build_agent(config, llm=None if config.agents else make_llm(config))
         result = agent.run(" ".join(args.question))
-    except (AnthropicError, TypeError) as exc:
-        # With no credentials at all the SDK raises a bare TypeError at request time, not an
-        # AnthropicError. Match only that message: any other TypeError is a bug and must surface.
-        if isinstance(exc, TypeError) and "authentication method" not in str(exc):
+    except Exception as exc:
+        message = model_error_message(exc)
+        if message is None:
             raise
-        print(f"error: model call failed ({type(exc).__name__}): {exc}", file=sys.stderr)
+        print(f"error: {message}", file=sys.stderr)
         print("hint: is ANTHROPIC_API_KEY set in this environment?", file=sys.stderr)
         return 1
 
-    cost = f"${result.cost_usd:.4f}" if result.cost_usd is not None else "cost unknown"
-    footer = (
-        f"[trace {result.trace_id} | {result.turns} turns, {result.tool_calls} tool calls | {cost}]"
-    )
     if result.status == "ok":
-        print(result.text)
-        print(footer, file=sys.stderr)
+        print(clean_text(result.text))
+        print(footer(result), file=sys.stderr)
     else:
         print(f"stopped: {result.status} - {result.detail}", file=sys.stderr)
-        print(footer, file=sys.stderr)
+        print(footer(result), file=sys.stderr)
     if args.trace:
         events = read_events(config.trace.dir, trace_id=result.trace_id)
         print("\n" + render_tree(events), file=sys.stderr)
     if config.alerts.send_after_ask:
         _alert_after_ask(config)
     return 0 if result.status == "ok" else 2
+
+
+def _cmd_chat(args: argparse.Namespace) -> int:
+    from decimal import Decimal, InvalidOperation
+
+    config_path = args.config or os.environ.get("OPSDESK_CONFIG")
+    if not config_path:
+        print("error: pass --config or set OPSDESK_CONFIG", file=sys.stderr)
+        return 1
+    try:
+        cap = Decimal(args.session_max_cost_usd)
+        if not cap.is_finite() or cap <= 0:
+            raise InvalidOperation
+    except InvalidOperation:
+        print("error: --session-max-cost-usd must be a positive number", file=sys.stderr)
+        return 1
+    config = load_config(config_path)
+    try:
+        agent = build_agent(config, llm=None if config.agents else make_llm(config))
+    except Exception as exc:
+        message = model_error_message(exc)
+        if message is None:
+            raise
+        print(f"error: {message}", file=sys.stderr)
+        return 1
+    session = ChatSession(
+        agent,
+        trace_dir=config.trace.dir,
+        proposals_dir=config.proposals_dir,
+        data_dir=config.data_dir,
+        session_cap=cap,
+        after_answer=(lambda: _alert_after_ask(config)) if config.alerts.send_after_ask else None,
+    )
+    return session.run()
 
 
 def _trace_dir(args: argparse.Namespace) -> Path:
@@ -122,16 +152,8 @@ def _data_dir(args: argparse.Namespace) -> Path | None:
 
 
 def _cmd_proposals_list(args: argparse.Namespace) -> int:
-    proposals = ProposalStore(_proposals_dir(args)).list()
-    if not proposals:
-        print("no proposals filed")
-        return 0
-    status = proposal_statuses(proposals, _data_dir(args))
-    for p in proposals:
-        print(
-            f"{p.id}  {p.created[:19]}  {p.file:<14}  {status[p.id]:<34}  "
-            f"{p.tool}  {p.rationale[:50]}"
-        )
+    lines = list_lines(ProposalStore(_proposals_dir(args)), _data_dir(args))
+    print("\n".join(lines) if lines else "no proposals filed")
     return 0
 
 
@@ -174,14 +196,10 @@ def _cmd_confirm_payment(args: argparse.Namespace) -> int:
 
 def _find_proposal(store: ProposalStore, wanted: str):
     """The one proposal whose id starts with ``wanted``; prints the problem and returns None."""
-    matches = [p for p in store.list() if p.id.startswith(wanted)]
-    if not matches:
-        print(f"error: no proposal matches '{wanted}'", file=sys.stderr)
-        return None
-    if len(matches) > 1:
-        print(f"error: '{wanted}' is ambiguous ({len(matches)} matches)", file=sys.stderr)
-        return None
-    return matches[0]
+    proposal, problem = find_proposal(store, wanted)
+    if problem:
+        print(f"error: {problem}", file=sys.stderr)
+    return proposal
 
 
 def _cmd_proposals_discard(args: argparse.Namespace) -> int:
@@ -197,28 +215,7 @@ def _cmd_proposals_show(args: argparse.Namespace) -> int:
     store = ProposalStore(_proposals_dir(args))
     if (p := _find_proposal(store, args.proposal_id)) is None:
         return 1
-    status = proposal_statuses(store.list(), _data_dir(args))[p.id]
-    print(f"proposal {p.id}  ({p.created})\nfile:      {p.file}\nvia:       {p.tool}")
-    print(f"status:    {status}")
-    print(f"checked:   {', '.join(p.rules_checked) or 'no rules configured for this file'}")
-    print(f"rationale: {p.rationale}\n")
-    print(p.diff)
-    patch = store.dir / f"{p.id}.patch"
-    data = _data_dir(args)
-    # core.autocrlf=false: with it on (the Windows default), a plain `git apply` rewrites the
-    # whole file's line endings, so apply and undo would not give back the original bytes.
-    git = (
-        f'git -C "{data}" -c core.autocrlf=false apply'
-        if data
-        else "git -c core.autocrlf=false apply"
-    )
-    where = "" if data else " (run it from the data folder)"
-    print(
-        "NOT applied. The agent cannot change your data; this is a diff for you to review.\n"
-        f'Check it first (changes nothing){where}:\n  {git} --check "{patch}"\n'
-        f'Apply it:\n  {git} "{patch}"\n'
-        f'Undo it:\n  {git} -R "{patch}"'
-    )
+    print(show_text(store, p, _data_dir(args)))
     return 0
 
 
@@ -386,6 +383,18 @@ def build_parser() -> argparse.ArgumentParser:
     ask.add_argument("--trace", action="store_true", help="print the trace tree afterwards")
     ask.add_argument("question", nargs="+")
     ask.set_defaults(func=_cmd_ask)
+
+    chat = sub.add_parser(
+        "chat",
+        help="ask in a loop and review proposals (/help inside; no memory between questions)",
+    )
+    chat.add_argument("--config", help="deployment config file (or set $OPSDESK_CONFIG)")
+    chat.add_argument(
+        "--session-max-cost-usd",
+        default="2.00",
+        help="end the session once this much has been spent (default 2.00)",
+    )
+    chat.set_defaults(func=_cmd_chat)
 
     trace = sub.add_parser("trace", help="inspect recorded traces")
     trace_sub = trace.add_subparsers(dest="trace_command", required=True)
