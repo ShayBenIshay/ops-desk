@@ -76,7 +76,8 @@ store, statuses), `yaml_edit.py` (line-level edits that leave every other byte a
 `confirm.py` (the human-only "payment received" proposal), `doctor.py`, `tracing/`, `agent/` (llm boundary, loop, prompt, scripted test model), `app.py`,
 `cli.py`, `config.py`, `evals/` (`cases.py` case format, `checks.py`, `runner.py`, `report.py`),
 `alerts.py` (alert rules, pure), `notify.py` (Telegram delivery and sent-state), `timeutil.py`
-(time zones), `web/` (the Flask dashboard: `app.py`, `data.py`, `access.py`, `templates/`).
+(time zones), `web/` (the Flask dashboard: `app.py`, `data.py`, `access.py`, `stage.py`, `templates/`,
+`static/stage/`).
 
 ## Status and plan
 
@@ -325,6 +326,38 @@ Already discussed and agreed with the user (build on this, do not re-argue it):
   away. That is a different category from read-only: it needs real auth before anything leaves
   localhost, and it must keep the rule that an agent only files proposals and the user applies them
   deliberately. Not urgent.
+
+### The stage (UI slice 1, built; agreed with the user 2026-11-07)
+
+The user's idea: each agent is an avatar and a request can be watched as a MapleStory-style
+side-scrolling scene (the desk walks to a specialist, the specialist works, a paper goes to the
+user's outbox, a guard blocks a denied call). Slice 1 is a **replay** of a finished trace, on
+localhost, with placeholder art (boxes drawn in code). Verified offline and in a real browser on
+synthetic traces.
+
+- **Scene builder** (`web/stage.py`, pure): spans in, timed steps out (`say`, `walk`, `work`,
+  `think`, `paper`, `guard`, `emote`, `coins`). Timing is compressed (fixed step lengths), not the
+  real latency. Parallel `ask_*` calls play one after another. **Only allow-listed words leave it**:
+  agent, tool and rule names that look like plain identifiers (a model can invent a tool name),
+  fixed phrases, numbers. Never the request name, an error, arguments, meta or a client name. A
+  test plants text in every recorded field. Unknown tools or agents still get a generic step.
+- **Routes**: `/stage` (picker; never shows the request name), `/stage/<id>`, `/api/stage/<id>`,
+  `/stage-assets/<file>` (one fixed folder, only js/json/png/gif/webp, content types set in code
+  because Windows can serve `.js` as `text/plain`, which `nosniff` then blocks). All go through the
+  same localhost gate, GET only.
+- **Content policy**: the dashboard's CSP forbids scripts and images. `@access.page(policy="stage")`
+  is the only opt-in to a narrower one (our own origin for script, img and fetch; no inline script,
+  no `data:`, no foreign host). Every other page keeps the strict one; a test checks that.
+- **Player**: `static/stage/stage-core.js` is pure (scene + time in, drawing state out, stateless,
+  so scrubbing and speed are trivial and tested under Node by `tests/test_stage_core.py`, skipped if
+  Node is missing); `stage.js` draws on a canvas and has the controls; `stage-map.json` holds the
+  layout, so new art or rooms touch no logic.
+- **Not done / next**: real sprites (CC0 packs or generated pixel art, nothing copyrighted: the
+  user chose a MapleStory-like side-scroller, art style still to confirm), per-agent `avatar:`
+  config and a picker, then live mode (needs event streaming, asking from the UI and the login).
+  Rough edges: dark-mode room contrast, the guard overlaps a prop, a single-agent `main` actor
+  stands beside the desk figure, light mode and phone width unchecked, no favicon (a harmless 404).
+- Do not start the next slices unprompted; present a design first, as usual.
 
 ### Phase 3 as built
 
