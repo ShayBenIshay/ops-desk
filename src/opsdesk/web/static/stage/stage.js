@@ -14,6 +14,15 @@
     seek: document.getElementById("stage-seek"),
   };
 
+  var castEl = document.getElementById("stage-cast");
+  var inspectorEl = document.getElementById("stage-inspector");
+  var recapEl = document.getElementById("stage-recap");
+  var recapRowsEl = document.getElementById("stage-recap-rows");
+  var recapBtn = document.getElementById("stage-recap-btn");
+  var followLineEl = document.getElementById("stage-follow-line");
+
+  var selected = null; // the agent whose inspector is open (always one of the scene's actors)
+  var followAgent = false; // highlight and narrate the selected agent
   var map = null;
   var scene = null;
   var total = 0;
@@ -154,11 +163,21 @@
   }
 
   function drawActor(name, a) {
+    var dim = followAgent && selected && name !== selected; // following: the others step back
+    if (name === selected) { // a ring under the selected figure
+      ctx.strokeStyle = theme["--accent"];
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(a.x, map.groundY + 2, 26, 7, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (dim) ctx.globalAlpha = 0.4;
     drawFigure(name, a.x, a);
     ctx.fillStyle = theme["--text"];
     ctx.font = "12px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(name, a.x, map.groundY + 16);
+    ctx.globalAlpha = 1;
   }
 
   // Break text into lines no wider than maxW (words are kept whole; an over-long word is cut).
@@ -250,6 +269,7 @@
     });
     if (s.guard) drawGuard(s.guard);
     renderLog(s.log);
+    renderPanels(s);
 
     s.flying.forEach(function (f) { // a paper arcs from the actor to the outbox
       var x = f.fromX + (f.toX - f.fromX) * f.p;
@@ -278,6 +298,187 @@
       ctx.fillText(now.toFixed(1) + " s / " + total.toFixed(1) + " s", 14, 24);
     }
   }
+
+  // --- inspector, follow and recap -------------------------------------------------------------
+  // Everything below is written with textContent / text nodes: the words come from the server's
+  // facts and roster (identifiers and numbers), put into fixed templates. No markup is ever built.
+
+  function el(tag, text, parent) {
+    var node = document.createElement(tag);
+    if (text !== undefined && text !== null) node.textContent = text;
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+
+  function clear(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function row(dl, label, value) {
+    el("dt", label, dl);
+    el("dd", value, dl);
+  }
+
+  function actorNames(state) {
+    return Object.keys(state.actors);
+  }
+
+  var castKey = "";
+
+  function renderCast(state) {
+    if (!castEl) return;
+    var names = actorNames(state);
+    var key = names.join(",") + "|" + selected;
+    if (key === castKey) return;
+    castKey = key;
+    clear(castEl);
+    names.forEach(function (name) {
+      var b = el("button", name, castEl);
+      b.type = "button";
+      b.setAttribute("aria-pressed", name === selected ? "true" : "false");
+      b.addEventListener("click", function () { select(name === selected ? null : name); });
+    });
+  }
+
+  function writeHash() {
+    var h = StageCore.hashFor(selected, followAgent);
+    try {
+      history.replaceState(null, "", h || location.pathname + location.search);
+    } catch (e) { /* a page that may not rewrite its address still works */ }
+  }
+
+  function select(name) {
+    selected = name;
+    if (!name) followAgent = false;
+    inspectorKey = "";
+    castKey = "";
+    writeHash();
+    draw();
+  }
+
+  function applyHash(state) {
+    var pick = StageCore.selectionFromHash(location.hash, actorNames(state));
+    if (pick.agent !== selected || pick.follow !== followAgent) {
+      selected = pick.agent;
+      followAgent = pick.follow;
+      inspectorKey = "";
+      castKey = "";
+    }
+  }
+
+  var inspectorKey = "";
+
+  function renderInspector(state) {
+    if (!inspectorEl) return;
+    if (!selected) {
+      if (!inspectorEl.hidden) { inspectorEl.hidden = true; clear(inspectorEl); }
+      inspectorKey = "";
+      return;
+    }
+    var f = StageCore.factsAt(scene, selected, now);
+    var key = selected + "|" + JSON.stringify(f) + "|" + (scene.roster ? scene.roster.length : 0);
+    if (key === inspectorKey) return;
+    inspectorKey = key;
+    inspectorEl.hidden = false;
+    clear(inspectorEl);
+
+    el("h2", selected, inspectorEl);
+    var label = el("label", "", inspectorEl);
+    var box = el("input", null, label);
+    box.type = "checkbox";
+    box.checked = followAgent;
+    box.addEventListener("change", function () {
+      followAgent = box.checked;
+      inspectorKey = "";
+      writeHash();
+      draw();
+    });
+    label.appendChild(document.createTextNode(" Follow"));
+    var close = el("button", "Close", inspectorEl);
+    close.type = "button";
+    close.style.marginLeft = "12px";
+    close.addEventListener("click", function () { select(null); });
+
+    el("h3", "This run, up to now", inspectorEl);
+    var run = el("dl", null, inspectorEl);
+    row(run, "Model calls", String(f.model_calls));
+    row(run, "Model", f.models.length ? f.models.join(", ") : "none yet");
+    row(run, "Own cost", "$" + f.own_cost);
+    row(run, "Run total", "$" + f.run_cost);
+    var shown = f.tools.slice(0, 5).map(function (t) { return t.name + " x" + t.count; });
+    if (f.tools.length > 5) shown.push("+" + (f.tools.length - 5) + " more");
+    row(run, "Tool calls", shown.length ? shown.join(", ") : "none");
+    row(run, "Asked", f.asked.length ? f.asked.map(function (a) { return a.target + " x" + a.count; }).join(", ") : "none");
+    row(run, "Was asked", String(f.was_asked));
+    row(run, "Denied", f.denied.count + (f.denied.rules.length ? " (" + f.denied.rules.join(", ") + ")" : ""));
+    row(run, "Proposals filed", String(f.proposals));
+    el("h3", "Last actions", inspectorEl);
+    var list = el("ul", null, inspectorEl);
+    if (!f.recent.length) el("li", "nothing yet", list);
+    f.recent.forEach(function (fact) { el("li", StageCore.phrase(fact), list); });
+
+    var cfg = (scene.roster || []).filter(function (r) { return r.agent === selected; })[0];
+    el("h3", "Configured (current config)", inspectorEl);
+    if (!cfg) {
+      el("p", "not in the current config", inspectorEl);
+    } else {
+      var conf = el("dl", null, inspectorEl);
+      row(conf, "Model now", cfg.model);
+      row(conf, "Effort", cfg.effort);
+      row(conf, "Max turns", cfg.max_turns === null ? "none" : String(cfg.max_turns));
+      row(conf, "Cap per request", cfg.max_cost_usd === null ? "none" : "$" + cfg.max_cost_usd);
+      row(conf, "Risk tier", cfg.max_risk);
+      var details = el("details", null, inspectorEl);
+      el("summary", "Allowed tools (" + cfg.tools.length + ")", details);
+      var tl = el("ul", null, details);
+      cfg.tools.forEach(function (t) { el("li", t, tl); });
+    }
+  }
+
+  var recapKey = "";
+
+  function renderRecap() {
+    if (!recapEl || recapEl.hidden) return;
+    var rows = StageCore.recapRows(scene.recap, scene.facts);
+    var key = JSON.stringify(rows);
+    if (key === recapKey) return;
+    recapKey = key;
+    clear(recapRowsEl);
+    rows.forEach(function (r) { row(recapRowsEl, r.label, r.value); });
+  }
+
+  function showRecap(on) {
+    if (!recapEl || !scene.recap) return;
+    recapEl.hidden = !on;
+    recapBtn.setAttribute("aria-expanded", on ? "true" : "false");
+    recapKey = "";
+    renderRecap();
+  }
+
+  function renderPanels(state) {
+    applyHash(state);
+    renderCast(state);
+    renderInspector(state);
+    renderRecap();
+    if (followLineEl) {
+      followLineEl.textContent = selected && followAgent ? StageCore.narrate(selected, state.actors[selected]) : "";
+    }
+  }
+
+  if (canvas) {
+    canvas.addEventListener("click", function (ev) {
+      if (!map || !scene) return;
+      var box = canvas.getBoundingClientRect();
+      var x = ((ev.clientX - box.left) * canvas.width) / box.width;
+      var y = ((ev.clientY - box.top) * canvas.height) / box.height;
+      select(StageCore.actorAt(StageCore.stateAt(scene, map, now), map, x, y));
+    });
+  }
+  if (recapBtn) recapBtn.addEventListener("click", function () { showRecap(recapEl.hidden); });
+  window.addEventListener("hashchange", function () { if (scene && map) draw(); });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && selected) select(null);
+  });
 
   // --- controls and loop -----------------------------------------------------------------------
 
@@ -320,6 +521,7 @@
       if (now >= total) {
         setPlaying(false);
         statusEl.textContent = liveMode ? "Caught up. Press Go live to follow the run." : "Done. Press Play to watch again.";
+        if (!liveMode) showRecap(true); // a replay ends with the recap card
       }
     }
     requestAnimationFrame(frame);
@@ -423,6 +625,9 @@
     var url = canvas.getAttribute("data-live-run-url") + encodeURIComponent(live.trace) + "?after=" + live.after;
     getJSON(url).then(function (r) {
       scene = StageCore.merge(scene, r.steps);
+      scene.facts = r.facts; // the whole list every poll: facts only ever get appended
+      scene.recap = r.recap;
+      scene.roster = r.roster;
       live.after = r.next;
       live.state = r.state;
       live.base = r.elapsed_s;
@@ -433,6 +638,7 @@
       } else {
         statusEl.textContent = (r.state === "finished" ? "Finished: " : "Stopped without finishing: ") + r.trace +
           ". Watching for the next request.";
+        if (r.state === "finished") showRecap(true);
         later(pollRuns, IDLE_POLL_MS);
       }
     }).catch(function () {

@@ -275,3 +275,34 @@ def test_every_string_in_an_event_is_short_and_plain():
         for key, value in e.model_dump().items():
             if isinstance(value, str):
                 assert len(value) <= 40 and "\n" not in value, key
+
+
+# --- the model id on turn events ---------------------------------------------------------------
+
+BASE = {"trace": "t1", "span": "s1", "ts": "2026-11-06T10:00:00.000Z", "agent": "desk"}
+
+
+@pytest.mark.parametrize("kind", ["turn_start", "turn_end"])
+def test_a_turn_carries_the_model_id_including_dots(kind):
+    assert StageEvent.make(0, kind, name="claude-opus-4.5", **BASE).name == "claude-opus-4.5"
+
+
+@pytest.mark.parametrize("kind", ["turn_start", "turn_end"])
+def test_a_model_name_that_is_not_an_id_becomes_a_fixed_word(kind):
+    for bad in (SECRET, "a sentence", "<b>x</b>", "x" * 80, "Claude", ""):
+        assert StageEvent.make(0, kind, name=bad, **BASE).name == "unknown_model"
+
+
+def test_a_tool_name_still_may_not_contain_dots():
+    assert StageEvent.make(0, "tool_start", name="list.payments", **BASE).name == "unknown_tool"
+
+
+def test_a_trace_maps_the_model_call_name_onto_both_turn_events():
+    events = events_from_trace([request(), model_call(n=2)])
+    turns = [e for e in events if e.kind in ("turn_start", "turn_end")]
+    assert [e.name for e in turns] == ["claude-sonnet-5-5", "claude-sonnet-5-5"]
+
+
+def test_a_hostile_model_name_in_a_trace_is_replaced():
+    events = events_from_trace([request(), model_call(n=2, name=f"model {SECRET}")])
+    assert {e.name for e in events if e.kind.startswith("turn_")} == {"unknown_model"}

@@ -5,6 +5,7 @@
   "unit": 3,
   "fallback": "desk",
   "visitorOffset": -55,
+  "hit": { "halfWidth": 7, "height": 23 },
   "cast": ["desk", "finance", "planner"],
   "places": {
     "outbox": { "x": 90 },

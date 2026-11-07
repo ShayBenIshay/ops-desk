@@ -40,7 +40,35 @@
   <input id="stage-seek" type="range" min="0" max="1000" value="0" aria-label="Position" style="flex:1;min-width:160px">
 </p>
 {% endif %}
+<style>
+.stage-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:960px;margin:0 0 8px}
+#stage-cast{display:flex;gap:6px;flex-wrap:wrap}
+#stage-cast button[aria-pressed="true"]{outline:2px solid var(--accent);font-weight:600}
+.stage-panels{display:grid;gap:12px;max-width:960px;margin:8px 0}
+@media (min-width:900px){.stage-panels{grid-template-columns:1fr 1fr}}
+.stage-panels [hidden]{display:none}
+.stage-panels aside,.stage-panels section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+.stage-panels h2{margin:0 0 6px}
+.stage-panels dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:6px 0}
+.stage-panels dt{color:var(--muted)}
+.stage-panels dd{margin:0;overflow-wrap:anywhere}
+.stage-panels h3{font-size:.85rem;margin:12px 0 2px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.stage-panels ul{margin:4px 0;padding-left:18px}
+</style>
+<div class="stage-tools">
+  <span id="stage-cast" role="group" aria-label="Agents"></span>
+  <button id="stage-recap-btn" type="button" aria-controls="stage-recap">Recap</button>
+  <span id="stage-follow-line" class="muted" aria-live="polite"></span>
+</div>
 <p id="stage-status" class="muted" aria-live="polite">loading...</p>
+<div class="stage-panels">
+  <aside id="stage-inspector" hidden aria-label="Agent inspector"></aside>
+  <section id="stage-recap" hidden aria-label="Recap of the request">
+    <h2>Recap</h2>
+    <dl id="stage-recap-rows"></dl>
+    <p class="muted">Filed proposals: <a href="{{ url_for('proposals_page') }}">proposals</a> (metadata only). Review them with <code>opsdesk proposals list</code>.</p>
+  </section>
+</div>
 {% if text %}
 <style>
 .stage-log{max-width:960px;max-height:280px;overflow-y:auto;margin:0;padding:8px 12px 8px 28px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}

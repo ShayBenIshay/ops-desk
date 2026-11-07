@@ -22,6 +22,7 @@ from opsdesk.tracing.view import resolve_trace_id
 from opsdesk.web import access
 from opsdesk.web.data import overview, proposal_rows, trace_detail, trace_rows
 from opsdesk.web.stage import build_scene, live_runs, live_update
+from opsdesk.web.stage_stats import roster_from_config
 
 STAGE_ASSETS = Path(__file__).parent / "static" / "stage"
 # Set here, not guessed from the OS: on Windows a script can come back as text/plain, which
@@ -148,6 +149,10 @@ def create_app(config: Config, *, today: Callable[[], date] | None = None) -> Fl
 
     # --- the replay stage ---------------------------------------------------------------------
 
+    def with_roster(scene: dict[str, Any]) -> dict[str, Any]:
+        """What each agent is configured to be (identifiers and numbers from the config only)."""
+        return {**scene, "roster": roster_from_config(config, config.policy)}
+
     @app.get("/stage")
     @access.page()
     def stage_list():
@@ -177,7 +182,7 @@ def create_app(config: Config, *, today: Callable[[], date] | None = None) -> Fl
     @access.page()
     def api_stage(prefix: str):
         try:
-            return jsonify(build_scene(read_events(config.trace.dir), prefix))
+            return jsonify(with_roster(build_scene(read_events(config.trace.dir), prefix)))
         except LookupError as exc:
             return jsonify(error=str(exc)), 404
 
@@ -189,7 +194,7 @@ def create_app(config: Config, *, today: Callable[[], date] | None = None) -> Fl
         try:
             trace_id = resolve_trace_id(events, prefix)
             says = read_say(transcripts_dir(config.trace.dir), trace_id)
-            return jsonify(build_scene(events, trace_id, says=says))
+            return jsonify(with_roster(build_scene(events, trace_id, says=says)))
         except LookupError as exc:
             return jsonify(error=str(exc)), 404
 
@@ -203,11 +208,13 @@ def create_app(config: Config, *, today: Callable[[], date] | None = None) -> Fl
             after = 0
         try:
             return jsonify(
-                live_update(
-                    live_dir(config.trace.dir),
-                    prefix,
-                    after,
-                    text_directory=transcripts_dir(config.trace.dir),
+                with_roster(
+                    live_update(
+                        live_dir(config.trace.dir),
+                        prefix,
+                        after,
+                        text_directory=transcripts_dir(config.trace.dir),
+                    )
                 )
             )
         except LookupError as exc:
@@ -226,7 +233,7 @@ def create_app(config: Config, *, today: Callable[[], date] | None = None) -> Fl
         except ValueError:
             after = 0
         try:
-            return jsonify(live_update(live_dir(config.trace.dir), prefix, after))
+            return jsonify(with_roster(live_update(live_dir(config.trace.dir), prefix, after)))
         except LookupError as exc:
             return jsonify(error=str(exc)), 404
 

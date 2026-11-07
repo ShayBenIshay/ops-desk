@@ -25,6 +25,7 @@ from opsdesk.tracing.stage_events import ID, StageEvent, events_from_trace
 from opsdesk.tracing.stage_live import SUFFIX, read_live, read_run
 from opsdesk.tracing.stage_text import Say, shorten, tool_phrase
 from opsdesk.tracing.view import resolve_trace_id, summarize
+from opsdesk.web.stage_stats import facts_from_events, recap_from_events
 
 _ID = re.compile(ID)
 _BAD = {"error", "timeout"}
@@ -66,6 +67,12 @@ class _Script:
         self.lane: dict[str, float] = {}  # realtime: when each actor is next free
         self.at: dict[str, str] = {}  # where each actor stands (its own name = its home)
         self.total = Decimal(0)
+        self.event_t: dict[int, float] = {}  # event index -> the scene time it is felt at
+
+    @property
+    def frontier(self) -> float:
+        """Where the scene stands now: the end of the steps so far (replay) or the event's time."""
+        return self.offset if self.realtime else self.clock
 
     def add(self, do: str, actor: str, *, open_: bool = False, **fields: Any) -> int:
         dur = _DUR[do]
@@ -102,6 +109,11 @@ class _Script:
 def steps_from_events(
     events: list[StageEvent], mode: str = "compressed", says: list[Say] | None = None
 ) -> list[dict[str, Any]]:
+    """Events in, timed steps out (see ``_reduce``, which also says when each event is felt)."""
+    return _reduce(events, mode, says).steps
+
+
+def _reduce(events: list[StageEvent], mode: str, says: list[Say] | None) -> _Script:
     """Events in, timed steps out. The same function serves replay and the live view.
 
     A step, once it exists, only ever changes by an open step closing: the steps of a shorter
@@ -144,6 +156,7 @@ def steps_from_events(
 
     for e in events:
         actor = e.agent
+        first_step = len(script.steps)
         if script.realtime:
             here = _epoch(e.ts)
             script.offset = max(0.0, here - t0) if here is not None and t0 is not None else 0.0
@@ -188,7 +201,11 @@ def steps_from_events(
                 script.add("paper", actor, to="outbox")
             elif e.reason == "denied":
                 script.add("guard", actor, rule=e.rule or "unknown_rule")
-    return script.steps
+        # An event is felt when the first step it made starts; one that made no step (a tool
+        # finishing) is felt where the scene stands, which is right after the step it ended.
+        felt = script.steps[first_step]["t"] if len(script.steps) > first_step else script.frontier
+        script.event_t[e.i] = round(felt, 3)
+    return script
 
 
 def build_scene(
@@ -200,6 +217,8 @@ def build_scene(
     trace_id = resolve_trace_id(events, prefix)
     group = [e for e in events if e.trace_id == trace_id]
     s = summarize(group)
+    events_ = events_from_trace(group)
+    script = _reduce(events_, "compressed", says)
     return {
         "trace_id": trace_id,
         "summary": {
@@ -209,8 +228,15 @@ def build_scene(
             "model_calls": s.model_calls,
             "tool_calls": s.tool_calls,
         },
-        "steps": steps_from_events(events_from_trace(group), says=says),
+        "steps": script.steps,
+        **_numbers(events_, script),
     }
+
+
+def _numbers(events: list[StageEvent], script: _Script) -> dict[str, Any]:
+    """The inspector's facts (each with its scene time) and the recap card: numbers only."""
+    facts = [{**f, "t": script.event_t.get(f["i"], 0.0)} for f in facts_from_events(events)]
+    return {"facts": facts, "recap": recap_from_events(events)}
 
 
 # --- live runs ---------------------------------------------------------------------------------
@@ -293,7 +319,8 @@ def live_update(
         events, says = read_live(directory, trace), None
     else:  # the text channel is on: events and says, cut at the first gap
         events, says = read_run(directory, text_directory, trace)
-    steps = steps_from_events(events, "realtime", says=says)
+    script = _reduce(events, "realtime", says)
+    steps = script.steps
     after = max(0, min(after, len(steps)))
     window = steps[after : after + MAX_STEPS_PER_POLL]
     open_ns = [s["n"] for s in steps if s["dur"] is None and s["n"] >= after]
@@ -315,4 +342,5 @@ def live_update(
         "elapsed_s": round(max(0.0, elapsed), 3),
         "next": min([*open_ns, after + len(window)]),
         "steps": window,
+        **_numbers(events, script),
     }

@@ -1,6 +1,6 @@
 # Stage inspector, follow and recap card (stage plan slices 2 and 3)
 
-Status: **design only, nothing built.** Written 2026-11-07 for the user's go-ahead. It builds on
+Status: **built (2026-11-07), steps A to E and Q1.** Differences: panels sit below the canvas, the live route sends all facts each poll, and the model id went into `name` on the turn events. Written 2026-11-07 for the user's go-ahead. It builds on
 `docs/design/stage-events-and-live.md` (slices 1 and 6), which another session is implementing now.
 Everything here **reads that design's `StageEvent` stream and scene**; it adds no new data source
 except the agent roster (section 2.2). If that design changes, only section 6 (sequencing) moves.

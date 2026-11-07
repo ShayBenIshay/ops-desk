@@ -38,11 +38,13 @@ Reason = Literal["proposal", "denied"]
 EventOutcome = Literal["ok", "error", "denied", "timeout"]
 
 NAME = r"^[a-z][a-z0-9_-]{0,31}$"
+MODEL = r"^[a-z][a-z0-9._-]{0,47}$"  # a model id may carry dots; no other name does
 ID = r"^[A-Za-z0-9_-]{1,40}$"
 STAMP = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})?$"
 COST = r"^\d{1,6}\.\d{8}$"
 
 _NAME = re.compile(NAME)
+_MODEL = re.compile(MODEL)
 _ID = re.compile(ID)
 _STAMP = re.compile(STAMP)
 _OUTCOMES = {"ok", "error", "denied", "timeout"}
@@ -52,8 +54,8 @@ _EPOCH = "1970-01-01T00:00:00.000Z"
 _FIELDS: dict[str, set[str]] = {
     "run_start": set(),
     "run_end": {"outcome"},
-    "turn_start": set(),
-    "turn_end": {"outcome", "cost_usd"},
+    "turn_start": {"name"},  # the model id
+    "turn_end": {"name", "outcome", "cost_usd"},
     "tool_start": {"name"},
     "tool_end": {"name", "outcome"},
     "delegate_start": {"target"},
@@ -80,7 +82,7 @@ class StageEvent(BaseModel):
     ts: str = Field(pattern=STAMP)  # start time for *_start, end time for *_end
     kind: KINDS
     agent: str = Field(pattern=NAME)
-    name: str | None = Field(default=None, pattern=NAME)  # tool name
+    name: str | None = Field(default=None, pattern=MODEL)  # tool name, or model id on turns
     target: str | None = Field(default=None, pattern=NAME)  # specialist asked
     rule: str | None = Field(default=None, pattern=NAME)  # policy rule that refused
     reason: Reason | None = None
@@ -105,7 +107,11 @@ class StageEvent(BaseModel):
             value = raw.get(key)
             if value is None:
                 continue
-            if key in ("name", "target", "rule"):
+            if key == "name" and kind.startswith("turn_"):
+                fields[key] = (
+                    value if isinstance(value, str) and _MODEL.match(value) else "unknown_model"
+                )
+            elif key in ("name", "target", "rule"):
                 fields[key] = _name(value, key)
             elif key == "outcome":
                 if value in _OUTCOMES:
@@ -161,7 +167,7 @@ def start_spec(kind: str, name: str) -> tuple[str, dict[str, Any]] | None:
     if kind == "request":
         return "run_start", {}
     if kind == "model_call":
-        return "turn_start", {}
+        return "turn_start", {"name": name}
     if kind == "tool_call":
         if name.startswith("ask_"):
             return "delegate_start", {"target": name[4:]}
@@ -174,7 +180,7 @@ def end_specs(e: TraceEvent) -> list[tuple[str, dict[str, Any]]]:
     if e.kind == "request":
         return [("run_end", {"outcome": e.outcome})]
     if e.kind == "model_call":
-        return [("turn_end", {"outcome": e.outcome, "cost_usd": e.cost_usd})]
+        return [("turn_end", {"name": e.name, "outcome": e.outcome, "cost_usd": e.cost_usd})]
     if e.kind == "tool_call" and e.name.startswith("ask_"):
         return [("delegate_end", {"target": e.name[4:], "outcome": e.outcome})]
     if e.kind == "tool_call":

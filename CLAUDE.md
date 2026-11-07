@@ -89,7 +89,7 @@ list/show shared by `proposals` and `chat`), `confirm.py` (the human-only "payme
 `agent/` (llm boundary, loop, prompt, scripted test model), `app.py`,
 `cli.py`, `config.py`, `evals/` (`cases.py` case format, `checks.py`, `runner.py`, `report.py`),
 `alerts.py` (alert rules, pure), `notify.py` (Telegram delivery and sent-state), `timeutil.py`
-(time zones), `web/` (the Flask dashboard: `app.py`, `data.py`, `access.py`, `stage.py`, `templates/`,
+(time zones), `web/` (the Flask dashboard: `app.py`, `data.py`, `access.py`, `stage.py`, `stage_stats.py`, `templates/`,
 `static/stage/`).
 
 ## Status and plan
@@ -388,7 +388,7 @@ and in a real browser on synthetic traces.
   phone width unchecked, no favicon (a harmless 404).
 - Do not start the next slices unprompted; present a design first, as usual.
 
-### Stage plan (agreed 2026-11-07; nothing below is built)
+### Stage plan (agreed 2026-11-07; slices 1, 2, 3 and 6 are built, 4 and 5 are not)
 
 Ideas taken from two MIT projects, reviewed by the user. From `harishkotra/agent-office` (presentation
 only): click-to-follow plus an inspector, persistent emote bubbles, a layout editor saved as JSON,
@@ -412,9 +412,9 @@ Slices, each useful alone and needing the user's go-ahead and a design first:
    `turn_end`). Replay builds it from spans; live will emit it. **Built** (see
    `docs/design/stage-events-and-live.md`); `StageEvent` stays text-free.
 2. **Inspector and follow**: click an agent, follow it, side panel with tools, tier, model, cost,
-   denials from the trace. Same page, GET only, strict CSP.
+   denials from the trace. Same page, GET only, strict CSP. **Built** (see "Stage inspector and recap").
 3. **Recap card** after a replay: steps, cost, delegations, denials, proposals filed. Numbers from
-   the trace, never from model text.
+   the trace, never from model text. **Built.**
 4. **Top-down prototype** beside the side-scroller: tile map in `stage-map.json`, BFS in the pure
    core, idle/walk/work/read poses. The user picks one afterwards. Core stays pure.
 5. **Eval-as-game**: replay a scripted injection case and watch the guard block it. Evals still
@@ -465,6 +465,43 @@ are built and verified offline and in a browser on the Acme desk (scripted eval 
 - **Limits**: replay of a run recorded before this had no transcript, so it shows no text; the live
   page polls every 0.5 s (no streaming); parallel delegations keep the desk at home and only speaking.
   Browser-verified on synthetic data only; a real `ask` has not been watched live yet.
+
+### Stage inspector and recap (slices 2 and 3, built 2026-11-07; see docs/design/stage-inspector-and-recap.md)
+
+Click an agent (or use its button) to open an inspector, follow it, and read a recap card at the end
+of a run. All numbers are made on the server from `StageEvent`s; the browser only picks and prints.
+Verified offline (Python and Node tests) and by the user in a browser on the Acme desk.
+
+- **`web/stage_stats.py`** (pure): `facts_from_events` (one row per model call, finished tool,
+  delegation (both sides), denial, filed proposal, with running `own_cost` and `run_cost`),
+  `recap_from_events` (outcome, real duration, counts, delegations, cost total and per agent, denial
+  rules, proposals; `finished: false` means "so far") and `roster_from_config` (model, effort, limits,
+  risk tier, tool names, run through the same identifier sanitizer; opens no file). With no `policy:`
+  in the config the roster shows read tier and no tools (the dashboard does not build the registry).
+- **Scene JSON**: `build_scene` and `live_update` add `facts` (each with scene time `t`, taken from the
+  first step its event made, else where the scene stands), `recap`; the routes add `roster`. Live
+  sends the whole facts list on every poll. All additive; no new routes (all GET, same gate).
+- **Money**: costs are `Decimal`-summed in Python, sent as 4-decimal strings. `stage-core.js` and
+  `stage.js` never do arithmetic on a cost (a test greps for it); the recap shows "see trace" if its
+  total and the last running total disagree.
+- **Core** (`stage-core.js`, pure, Node-tested): `factsAt`, `actorAt` (hit box in `stage-map.json`
+  `hit`; the figure drawn last wins), `selectionFromHash` (`#agent=x&follow=1`, matched only against
+  the scene's actors), `phrase`, `narrate`, `recapRows`; `merge` keeps `facts`, `recap`, `roster`.
+- **Page**: agent buttons (keyboard path), a ring under the selected figure, others dimmed while
+  following, a status line that narrates the followed agent (the kind of bubble, never its text), a
+  side panel (run facts, last 8 actions, "current config" block with the tool list collapsed) and the
+  recap card (opens at the end of a replay or live run, or from the Recap button). Everything is built
+  with `textContent`; a test greps the stage scripts for `innerHTML` and friends. The panels sit below
+  the canvas, not to its right (a design deviation).
+- **Model id on turn events** (the design's Q1): `turn_start`/`turn_end` carry the model id in `name`,
+  with their own pattern that allows dots; a tool name still may not have dots, and a bad model name
+  becomes `unknown_model`. So "Model" is a run fact and never stale; "Model now" is the config's.
+- **Decided**: follow means highlight and narrate (no camera; a camera comes with the top-down map);
+  own cost and run total are both shown (the desk's own cost excludes its specialists); top 5 tools
+  then "+N more"; the recap links to `/proposals` (metadata only).
+- **Limits**: a stale `opsdesk serve` can keep answering with old code (kill the whole chain, see
+  Commands); the inspector counts a tool when it finishes; a single-agent `main` actor still stands
+  beside the desk figure; phone width and light mode are unchecked.
 
 ### Operate track: terminal session (designed with the user 2026-11-07; items 1 and 2 built)
 
