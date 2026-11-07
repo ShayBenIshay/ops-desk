@@ -239,3 +239,60 @@ def test_every_string_in_a_scene_is_short_and_plain():
     scene = build_scene(delegated_trace() + hostile_trace()[1:], "t1")
     for text in strings(scene["steps"]):
         assert len(text) <= 40 and "\n" not in text
+
+
+# --- the shared reducer (events -> steps) -------------------------------------------------------
+
+from opsdesk.tracing.stage_events import StageEvent, events_from_trace  # noqa: E402
+from opsdesk.web.stage import steps_from_events  # noqa: E402
+
+
+def stage_event(i, kind, agent="desk", **kw):
+    return StageEvent.make(
+        i, kind, trace="t1", span=f"s{i}", ts="2026-11-06T10:00:00.000Z", agent=agent, **kw
+    )
+
+
+def test_two_delegations_in_flight_walk_the_desk_only_to_the_first():
+    events = [
+        stage_event(0, "run_start"),
+        stage_event(1, "delegate_start", target="finance"),
+        stage_event(2, "delegate_start", target="planner"),
+        stage_event(3, "delegate_end", target="finance", outcome="ok"),
+        stage_event(4, "delegate_end", target="planner", outcome="ok"),
+    ]
+    s = steps_from_events(events)
+    assert [(x["actor"], x["to"]) for x in of(s, "walk")] == [("desk", "finance")]
+    says = [x["text"] for x in of(s, "say")]
+    assert says == ["New request", "Asking finance", "Asking planner"]
+
+
+def test_a_second_delegation_after_the_first_ended_walks_again():
+    events = [
+        stage_event(0, "run_start"),
+        stage_event(1, "delegate_start", target="finance"),
+        stage_event(2, "delegate_end", target="finance", outcome="ok"),
+        stage_event(3, "delegate_start", target="planner"),
+        stage_event(4, "delegate_end", target="planner", outcome="ok"),
+    ]
+    walks = [(x["actor"], x["to"]) for x in of(steps_from_events(events), "walk")]
+    assert walks == [("desk", "finance"), ("desk", "planner")]
+
+
+@pytest.mark.parametrize("trace", ["delegated", "hostile"])
+def test_steps_of_a_shorter_event_list_are_a_prefix_of_the_longer_one(trace):
+    """What live relies on: a step, once shown, never changes when later events arrive."""
+    events = events_from_trace(delegated_trace() if trace == "delegated" else hostile_trace())
+    full = steps_from_events(events)
+    for k in range(len(events) + 1):
+        part = steps_from_events(events[:k])
+        assert part == full[: len(part)]
+
+
+def test_build_scene_is_the_reducer_applied_to_the_traces_events():
+    scene = build_scene(delegated_trace(), "t1")
+    assert scene["steps"] == steps_from_events(events_from_trace(delegated_trace()))
+
+
+def test_a_run_end_alone_makes_no_step():
+    assert steps_from_events([stage_event(0, "run_end", outcome="ok")]) == []

@@ -17,9 +17,11 @@ from opsdesk.config import Config
 from opsdesk.proposals import ProposalStore, proposal_statuses
 from opsdesk.timeutil import local_day, local_stamp, today_in, zone_name
 from opsdesk.tracing.sinks import read_events
+from opsdesk.tracing.stage_live import live_dir, read_say, transcripts_dir
+from opsdesk.tracing.view import resolve_trace_id
 from opsdesk.web import access
 from opsdesk.web.data import overview, proposal_rows, trace_detail, trace_rows
-from opsdesk.web.stage import build_scene
+from opsdesk.web.stage import build_scene, live_runs, live_update
 
 STAGE_ASSETS = Path(__file__).parent / "static" / "stage"
 # Set here, not guessed from the OS: on Windows a script can come back as text/plain, which
@@ -63,7 +65,7 @@ def create_app(config: Config, *, today: Callable[[], date] | None = None) -> Fl
         ms=_ms, num=lambda n: f"{n or 0:,}", pretty=_pretty, local=lambda ts: local_stamp(ts, tz)
     )
     app.jinja_env.globals["tz_name"] = zone_name(tz)
-    access.install(app)
+    access.install(app, sensitive_enabled=lambda: config.stage.text)
 
     def proposals() -> tuple[list[dict[str, Any]], bool]:
         """Proposal metadata rows, and whether some proposal file could not be read."""
@@ -88,6 +90,8 @@ def create_app(config: Config, *, today: Callable[[], date] | None = None) -> Fl
             "pending": sum(1 for r in rows if r["status"].startswith("pending")),
         }
         data["proposals_unreadable"] = unreadable
+        runs = live_runs(live_dir(config.trace.dir))
+        data["live_running"] = sum(1 for r in runs if r["state"] == "running")
         limit = config.alerts.max_daily_cost_usd
         data["daily_limit_usd"] = f"{limit:.2f}" if limit is not None else None
         return data
@@ -148,7 +152,12 @@ def create_app(config: Config, *, today: Callable[[], date] | None = None) -> Fl
     @access.page()
     def stage_list():
         rows = trace_rows(read_events(config.trace.dir), _limit(request.args.get("limit")))
-        return render_template("stage_list.html", rows=rows)
+        return render_template("stage_list.html", rows=rows, text=config.stage.text)
+
+    @app.get("/stage/live")
+    @access.page(policy="stage")
+    def stage_live_page():
+        return render_template("stage.html", live=True, text=config.stage.text)
 
     @app.get("/stage/<prefix>")
     @access.page(policy="stage")
@@ -157,13 +166,67 @@ def create_app(config: Config, *, today: Callable[[], date] | None = None) -> Fl
             scene = build_scene(read_events(config.trace.dir), prefix)
         except LookupError as exc:
             return render_template("error.html", message=str(exc)), 404
-        return render_template("stage.html", trace_id=scene["trace_id"], summary=scene["summary"])
+        return render_template(
+            "stage.html",
+            trace_id=scene["trace_id"],
+            summary=scene["summary"],
+            text=config.stage.text,
+        )
 
     @app.get("/api/stage/<prefix>")
     @access.page()
     def api_stage(prefix: str):
         try:
             return jsonify(build_scene(read_events(config.trace.dir), prefix))
+        except LookupError as exc:
+            return jsonify(error=str(exc)), 404
+
+    @app.get("/api/stage/text/<prefix>")
+    @access.page(tier="sensitive")
+    def api_stage_text(prefix: str):
+        """The replay scene WITH record text (speak steps). Only while ``stage.text`` is on."""
+        events = read_events(config.trace.dir)
+        try:
+            trace_id = resolve_trace_id(events, prefix)
+            says = read_say(transcripts_dir(config.trace.dir), trace_id)
+            return jsonify(build_scene(events, trace_id, says=says))
+        except LookupError as exc:
+            return jsonify(error=str(exc)), 404
+
+    @app.get("/api/stage/live/text/<prefix>")
+    @access.page(tier="sensitive")
+    def api_stage_live_text(prefix: str):
+        """The live scene WITH record text (speak steps). Only while ``stage.text`` is on."""
+        try:
+            after = int(request.args.get("after", "0"))
+        except ValueError:
+            after = 0
+        try:
+            return jsonify(
+                live_update(
+                    live_dir(config.trace.dir),
+                    prefix,
+                    after,
+                    text_directory=transcripts_dir(config.trace.dir),
+                )
+            )
+        except LookupError as exc:
+            return jsonify(error=str(exc)), 404
+
+    @app.get("/api/stage/live")
+    @access.page()
+    def api_stage_live():
+        return jsonify(runs=live_runs(live_dir(config.trace.dir)))
+
+    @app.get("/api/stage/live/<prefix>")
+    @access.page()
+    def api_stage_live_run(prefix: str):
+        try:
+            after = int(request.args.get("after", "0"))
+        except ValueError:
+            after = 0
+        try:
+            return jsonify(live_update(live_dir(config.trace.dir), prefix, after))
         except LookupError as exc:
             return jsonify(error=str(exc)), 404
 

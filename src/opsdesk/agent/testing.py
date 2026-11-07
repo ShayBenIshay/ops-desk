@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -51,14 +52,18 @@ class ScriptedLLM:
         self,
         responses: list[LLMResponse | Callable[..., LLMResponse]],
         model: str = "claude-sonnet-5-5",
+        delay_s: float = 0.0,
     ) -> None:
         self.model = model
+        self.delay_s = delay_s  # stands in for model latency, so a run can be watched live
         self._responses = list(responses)
         self.calls: list[dict[str, Any]] = []
 
     def complete(
         self, system: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
     ) -> LLMResponse:
+        if self.delay_s:
+            time.sleep(self.delay_s)
         self.calls.append({"system": system, "messages": list(messages), "tools": tools})
         if not self._responses:
             raise AssertionError("ScriptedLLM ran out of responses (the loop asked for more)")

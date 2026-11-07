@@ -231,7 +231,9 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
 
 def _alerts_since(config: Config, since: str) -> list[Alert]:
     """Alerts on or after the local day ``since`` (days follow the config's time zone)."""
-    alerts = evaluate(read_events(config.trace.dir), config.alerts, config.tz)
+    events = read_events(config.trace.dir)
+    context = notify.build_context(config, events)  # None when stage.text is off
+    alerts = evaluate(events, config.alerts, config.tz, context)
     return [a for a in alerts if local_day(a.ts, config.tz) >= since]
 
 
@@ -343,6 +345,10 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         print("error: --max-cost-usd must be a positive number", file=sys.stderr)
         return 1
 
+    if not 0 <= args.step_delay_ms <= 60_000:
+        print("error: --step-delay-ms must be between 0 and 60000", file=sys.stderr)
+        return 1
+
     cases_path = Path(args.cases) if args.cases else Path(config_path).resolve().parent / "evals"
     try:
         cases = load_cases(cases_path)
@@ -364,7 +370,13 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
     try:
-        results = run_suite(cases, config, live=args.live, max_cost_usd=cap)
+        results = run_suite(
+            cases,
+            config,
+            live=args.live,
+            max_cost_usd=cap,
+            step_delay_s=args.step_delay_ms / 1000,
+        )
     except ValueError as exc:  # a scripted case names an agent this config does not run
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -458,6 +470,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     evals.add_argument(
         "--max-cost-usd", default="0.50", help="stop running live cases once this is spent"
+    )
+    evals.add_argument(
+        "--step-delay-ms",
+        type=int,
+        default=0,
+        help="wait this long in every scripted model call, so a run can be watched on the live "
+        "stage (scripted models only; a real model is slow enough)",
     )
     evals.set_defaults(func=_cmd_eval)
 

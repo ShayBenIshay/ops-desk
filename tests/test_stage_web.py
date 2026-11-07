@@ -62,10 +62,13 @@ def test_an_empty_trace_folder_is_a_normal_picker(tmp_deployment):
 
 def test_the_stage_page_points_at_its_scene_and_script(client):
     html = client.get("/stage/t1").get_data(as_text=True)
-    assert 'data-scene-url="/api/stage/t1"' in html
+    # text is on by default, so the page asks for the scene that carries the conversation
+    assert 'data-scene-url="/api/stage/text/t1"' in html
     assert 'data-map-url="/stage-assets/stage-map.json"' in html
     # the logic file loads before the renderer that uses it
-    assert html.index("/stage-assets/stage-core.js") < html.index("/stage-assets/stage.js")
+    core, art = "/stage-assets/stage-core.js", "/stage-assets/stage-art.js"
+    assert html.index(core) < html.index("/stage-assets/stage.js")
+    assert html.index(art) < html.index("/stage-assets/stage.js")
 
 
 def test_the_stage_page_has_no_inline_script_and_no_external_host(client):

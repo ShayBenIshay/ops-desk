@@ -6,6 +6,10 @@
 <h1>Overview</h1>
 <p class="sub">Today is {{ today }} ({{ tz_name }}). Last {{ days|length }} days below. Reload the page to refresh.</p>
 
+{% if live_running %}
+<p><span class="badge bad">live</span> A request is running now. <a href="{{ url_for('stage_live_page') }}">Watch it on the stage</a>.</p>
+{% endif %}
+
 <dl class="summary">
   <div>
     <dt>Cost today (USD)</dt>

@@ -18,10 +18,11 @@ import logging
 import threading
 import time
 import uuid
+from collections.abc import Sequence
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Protocol
 
 from opsdesk.tracing.cost import PriceTable
 from opsdesk.tracing.events import ArgsMode, Kind, Outcome, TraceEvent
@@ -29,6 +30,17 @@ from opsdesk.tracing.sinks import Sink
 
 log = logging.getLogger("opsdesk.tracing")
 _current: ContextVar[Span | None] = ContextVar("opsdesk_current_span", default=None)
+
+
+class SpanObserver(Protocol):
+    """Hears about spans as they happen (the trace sink only hears when a span has ended).
+
+    An observer only reads. Whatever it does or raises, the trace file and the run are unaffected.
+    """
+
+    def on_start(self, span: Span) -> None: ...
+
+    def on_end(self, event: TraceEvent, span: Span | None = None) -> None: ...
 
 
 def args_hash(args: dict[str, Any]) -> str:
@@ -43,7 +55,13 @@ def _now() -> str:
 
 class Span:
     def __init__(
-        self, tracer: Tracer, kind: Kind, agent: str, name: str, parent: Span | None
+        self,
+        tracer: Tracer,
+        kind: Kind,
+        agent: str,
+        name: str,
+        parent: Span | None,
+        stage_text: str | None = None,
     ) -> None:
         self._tracer = tracer
         self.kind = kind
@@ -54,6 +72,10 @@ class Span:
         self.span_id = f"s_{uuid.uuid4().hex[:8]}"
         self.seq = tracer._next_seq()
         self.ts = _now()
+        # Text for the stage's transcript: what a run was asked and what it answered. Held in
+        # memory only and never written to the trace line.
+        self.stage_text = stage_text
+        self.stage_answer: str | None = None
         self.fields: dict[str, Any] = {}
         self.meta: dict[str, Any] = {}
         self._t0 = time.perf_counter()
@@ -112,6 +134,7 @@ class Span:
 
     def __enter__(self) -> Span:
         self._token = _current.set(self)
+        self._tracer._notify_start(self)
         return self
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
@@ -133,16 +156,22 @@ class Span:
                 latency_ms=round((time.perf_counter() - self._t0) * 1000, 3),
                 meta=self.meta,
                 **self.fields,
-            )
+            ),
+            self,
         )
         return False  # never swallow the caller's exception
 
 
 class Tracer:
     def __init__(
-        self, sink: Sink, args_mode: ArgsMode = "hash", prices: PriceTable | None = None
+        self,
+        sink: Sink,
+        args_mode: ArgsMode = "hash",
+        prices: PriceTable | None = None,
+        observers: Sequence[SpanObserver] = (),
     ) -> None:
         self.sink = sink
+        self.observers: list[SpanObserver] = list(observers)
         self.args_mode: ArgsMode = args_mode  # "hash" by default: safe unless opted out
         self.prices = prices if prices is not None else PriceTable.load()
         self._seq = itertools.count(1)
@@ -152,8 +181,17 @@ class Tracer:
         with self._seq_lock:
             return next(self._seq)
 
-    def span(self, kind: Kind, agent: str, name: str, parent: Span | None = None) -> Span:
-        return Span(self, kind, agent, name, parent if parent is not None else _current.get())
+    def span(
+        self,
+        kind: Kind,
+        agent: str,
+        name: str,
+        parent: Span | None = None,
+        stage_text: str | None = None,
+    ) -> Span:
+        return Span(
+            self, kind, agent, name, parent if parent is not None else _current.get(), stage_text
+        )
 
     def event(
         self,
@@ -181,8 +219,23 @@ class Tracer:
             )
         )
 
-    def _emit(self, event: TraceEvent) -> None:
+    def _emit(self, event: TraceEvent, span: Span | None = None) -> None:
         try:
             self.sink.write(event)
         except Exception:  # noqa: BLE001 - observability must not take the app down with it
             log.warning("failed to write trace event %s", event.span_id, exc_info=True)
+        self._notify_end(event, span)  # after the sink: a problem here can never lose a trace line
+
+    def _notify_start(self, span: Span) -> None:
+        for observer in self.observers:
+            try:
+                observer.on_start(span)
+            except Exception:  # noqa: BLE001 - an observer must not take the run down with it
+                log.warning("span observer failed on start of %s", span.span_id, exc_info=True)
+
+    def _notify_end(self, event: TraceEvent, span: Span | None) -> None:
+        for observer in self.observers:
+            try:
+                observer.on_end(event, span)
+            except Exception:  # noqa: BLE001
+                log.warning("span observer failed on end of %s", event.span_id, exc_info=True)

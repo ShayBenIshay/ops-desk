@@ -30,6 +30,7 @@ from opsdesk.tools.propose import (
 )
 from opsdesk.tools.registry import ToolRegistry
 from opsdesk.tracing import JsonlSink, PriceTable, Tracer
+from opsdesk.tracing.stage_live import StageEmitter, live_dir, transcripts_dir
 
 AGENT_NAME = "main"  # the agent of a single-agent config
 
@@ -68,6 +69,18 @@ def build_registry(config: Config, kb: YamlKb) -> ToolRegistry:
     return registry
 
 
+def _stage_observers(config: Config) -> list[StageEmitter]:
+    """The live stage emitter, if either the live events or the text channel is switched on."""
+    if not (config.trace.live or config.stage.text):
+        return []
+    return [
+        StageEmitter(
+            live_dir(config.trace.dir) if config.trace.live else None,
+            transcripts_dir(config.trace.dir) if config.stage.text else None,
+        )
+    ]
+
+
 def build_agent(
     config: Config,
     llm: LLM | None = None,
@@ -85,6 +98,7 @@ def build_agent(
         JsonlSink(config.trace.dir),
         args_mode=config.trace.args,
         prices=PriceTable.load(config.pricing_file),
+        observers=_stage_observers(config),
     )
     if config.agents is None:
         policy = resolve_policy(config, registry)

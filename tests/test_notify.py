@@ -271,13 +271,14 @@ def test_a_failed_send_exits_1_and_the_next_run_retries(deployment, monkeypatch,
 # --- sending after an ask ----------------------------------------------------------------------
 
 
-def ask_config(tmp_path, acme_config, send_after_ask):
+def ask_config(tmp_path, acme_config, send_after_ask, text=True):
     path = tmp_path / "ops-desk.config.yaml"
     path.write_text(
         f"data_dir: {acme_config.data_dir.as_posix()}\n"
         "self_entity: {slug: acme-internal, profile: acme-internal.md}\n"
         f"trace: {{dir: {(tmp_path / 'traces').as_posix()}, args: hash}}\n"
-        f"alerts: {{send_after_ask: {str(send_after_ask).lower()}, max_request_latency_s: -1}}\n",
+        f"alerts: {{send_after_ask: {str(send_after_ask).lower()}, max_request_latency_s: -1}}\n"
+        f"stage: {{text: {str(text).lower()}}}\n",
         encoding="utf-8",
     )
     return path
@@ -299,8 +300,21 @@ def test_ask_sends_the_alerts_its_own_run_caused(acme_config, tmp_path, monkeypa
     out = capsys.readouterr().out
     assert code == 0 and out.strip() == "hi"
     assert len(notifier.sent) == 1 and "latency" in notifier.sent[0]
-    assert "hello" not in notifier.sent[0]
+    assert 'Q: "hello"' in notifier.sent[0]  # stage.text is on by default: the question goes along
     assert read_events(tmp_path / "traces")  # the run was traced as usual
+
+
+def test_with_the_text_switch_off_the_alert_carries_no_question(
+    acme_config, tmp_path, monkeypatch, capsys
+):
+    notifier = FakeNotifier()
+    use_notifier(monkeypatch, notifier)
+    patch_llm(monkeypatch, [text_response("hi")])
+    config = ask_config(tmp_path, acme_config, True, text=False)
+    assert cli.main(["ask", "--config", str(config), "hello"]) == 0
+    capsys.readouterr()
+    assert len(notifier.sent) == 1 and "latency" in notifier.sent[0]
+    assert "hello" not in notifier.sent[0] and "Q:" not in notifier.sent[0]
 
 
 def test_a_send_failure_after_ask_is_a_warning_not_a_failed_ask(

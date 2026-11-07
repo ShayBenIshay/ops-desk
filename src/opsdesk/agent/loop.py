@@ -106,10 +106,15 @@ class Agent:
         def total_cost() -> Decimal | None:
             return cost + spend.cost if cost is not None and spend.cost is not None else None
 
-        with self.tracer.span("request", cfg.name, self._label(question)) as request:
+        with self.tracer.span(
+            "request", cfg.name, self._label(question), stage_text=question
+        ) as request:
 
             def finish(status: Status, text: str = "", detail: str | None = None) -> AgentResult:
                 request.meta.update(status=status, turns=turns)
+                # For the stage transcript only (never in the trace): the answer, or a fixed
+                # phrase when the run did not end ok, so partial model text is not shown.
+                request.stage_answer = text if status == "ok" else f"stopped: {status}"
                 if status == "ok":
                     request.set(outcome="ok")
                 else:

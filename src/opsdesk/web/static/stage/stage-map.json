@@ -2,6 +2,7 @@
   "width": 960,
   "height": 420,
   "groundY": 340,
+  "unit": 3,
   "fallback": "desk",
   "visitorOffset": -55,
   "cast": ["desk", "finance", "planner"],
@@ -14,13 +15,14 @@
   "rooms": [
     { "id": "outbox", "label": "You (outbox)", "x": 20, "w": 140, "prop": "mailbox" },
     { "id": "desk", "label": "Desk", "x": 200, "w": 180, "prop": "counter" },
-    { "id": "finance", "label": "Finance", "x": 430, "w": 200, "prop": "ledger" },
-    { "id": "planner", "label": "Planner", "x": 690, "w": 200, "prop": "board" }
+    { "id": "finance", "label": "Finance", "x": 430, "w": 200, "prop": "ledger", "lift": 24 },
+    { "id": "planner", "label": "Planner", "x": 690, "w": 200, "prop": "board", "lift": 24 }
   ],
   "looks": {
-    "desk": { "color": "#2457c5" },
-    "finance": { "color": "#1f7a3d" },
-    "planner": { "color": "#c46a00" },
-    "default": { "color": "#7a7a74" }
+    "desk": { "hair": "#3a2a1c", "shirt": "#2457c5", "accent": "#9fc0ff", "pants": "#2b2f45", "acc": "headset" },
+    "finance": { "hair": "#2a2a2a", "shirt": "#1f7a3d", "accent": "#e0b100", "pants": "#33384d", "acc": "glasses" },
+    "planner": { "hair": "#8a4b1d", "shirt": "#c46a00", "accent": "#fff3b0", "pants": "#3a3f58", "acc": "cap" },
+    "guard": { "hair": "#222222", "shirt": "#34384a", "accent": "#e0b100", "pants": "#1d1f2b", "acc": "hat" },
+    "default": { "hair": "#4a3424", "shirt": "#7a7a74", "accent": "#d9d9d2", "pants": "#3b3f58", "acc": "none" }
   }
 }

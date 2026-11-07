@@ -11,4 +11,5 @@ LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 def serve(app: Any, host: str, port: int) -> None:
     from werkzeug.serving import run_simple
 
-    run_simple(host, port, app, use_reloader=False)
+    # Threaded: the live stage polls while other pages load. Every handler is read-only.
+    run_simple(host, port, app, use_reloader=False, threaded=True)

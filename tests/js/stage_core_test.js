@@ -121,4 +121,81 @@ near(core.duration(scene([step(0, 1, "desk", "say", { text: "x" }), step(1, 2, "
   assert.strictEqual(JSON.stringify(core.stateAt(sc, map, 1.5)), a);
 }
 
+// an open step (dur null) keeps its bubble for as long as the scene is open
+{
+  const sc = scene([step(1, null, "finance", "work", { label: "list_payments" })]);
+  assert.strictEqual(core.stateAt(sc, map, 0.5).actors.finance.bubble, null); // not started
+  assert.strictEqual(core.stateAt(sc, map, 1.5).actors.finance.bubble.text, "list_payments");
+  assert.strictEqual(core.stateAt(sc, map, 500).actors.finance.bubble.text, "list_payments");
+  assert.ok(core.isOpen(sc.steps[0]));
+  assert.ok(!core.isOpen(step(0, 1, "desk", "say")));
+}
+
+// duration counts an open step as its start, and is the latest end even when steps overlap
+{
+  near(core.duration(scene([step(2, null, "finance", "think")])), 2);
+  const sc = scene([step(0, 5, "finance", "work"), step(1, 1, "planner", "think")]);
+  near(core.duration(sc), 5);
+}
+
+// merge appends new steps, replaces a step with the same index, and never mutates its input
+{
+  const a = scene([
+    Object.assign(step(0, 1, "desk", "say", { text: "New request" }), { n: 0 }),
+    Object.assign(step(1, null, "finance", "think"), { n: 1 }),
+  ]);
+  const before = JSON.stringify(a);
+  const m = core.merge(a, [
+    Object.assign(step(1, 3, "finance", "think"), { n: 1 }),
+    Object.assign(step(4, 1, "desk", "say", { text: "x" }), { n: 2 }),
+  ]);
+  assert.strictEqual(JSON.stringify(a), before);
+  assert.deepStrictEqual(m.steps.map((s) => s.n), [0, 1, 2]);
+  assert.strictEqual(m.steps[1].dur, 3);
+  // merging the same steps again changes nothing, and arrival order does not matter
+  const again = core.merge(m, m.steps);
+  assert.strictEqual(JSON.stringify(again), JSON.stringify(m));
+  const reversed = core.merge(scene([]), m.steps.slice().reverse());
+  assert.strictEqual(JSON.stringify(reversed), JSON.stringify(m));
+}
+
+// joining mid-run: the first batch alone gives the right picture at any later time
+{
+  const batch = [
+    Object.assign(step(0, 1, "desk", "walk", { to: "finance" }), { n: 0 }),
+    Object.assign(step(1, 1, "finance", "paper", { to: "outbox" }), { n: 1 }),
+    Object.assign(step(2, 0.5, "finance", "coins", { total_usd: "0.0500" }), { n: 2 }),
+  ];
+  const s = core.stateAt(core.merge(scene([]), batch), map, 10);
+  assert.strictEqual(s.outbox, 1);
+  assert.strictEqual(s.coins, "0.0500");
+  near(s.actors.desk.x, map.places.finance.x + map.visitorOffset);
+}
+
+// a speak step is a bubble while it is said, and a line in the log from then on
+{
+  const speak = (n, t, actor, speaker, to, text, log) =>
+    Object.assign(step(t, 1.6, actor, "speak", { kind: "ask", speaker, to, text, log }), { n });
+  const sc = scene([
+    speak(0, 0, "desk", "you", "desk", "You: How much does Juniper owe?", "How much does Juniper owe for October?"),
+    speak(1, 2, "finance", "finance", "desk", "1,500 ILS", "1,500 ILS for invoice 4411."),
+  ]);
+  const early = core.stateAt(sc, map, 0.5);
+  assert.deepStrictEqual(early.actors.desk.bubble, { kind: "speak", text: "You: How much does Juniper owe?" });
+  assert.strictEqual(early.log.length, 1);
+  assert.strictEqual(early.log[0].text, "How much does Juniper owe for October?");
+  assert.strictEqual(core.stateAt(sc, map, 1.7).actors.desk.bubble, null); // done talking...
+  assert.strictEqual(core.stateAt(sc, map, 1.7).log.length, 1); // ...but the line stays in the log
+  const later = core.stateAt(sc, map, 2.5);
+  assert.strictEqual(later.actors.finance.bubble.text, "1,500 ILS");
+  assert.deepStrictEqual(later.log.map((l) => l.speaker), ["you", "finance"]);
+  assert.strictEqual(later.log[1].text, "1,500 ILS for invoice 4411.");
+  // scrubbing back drops the later lines again
+  assert.strictEqual(core.stateAt(sc, map, 0.1).log.length, 1);
+  assert.strictEqual(core.stateAt(sc, map, -1).log.length, 0);
+}
+
+// a scene with no speak steps has an empty log
+assert.deepStrictEqual(core.stateAt(scene([]), map, 5).log, []);
+
 console.log("stage core: ok");

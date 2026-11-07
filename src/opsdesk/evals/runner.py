@@ -146,7 +146,9 @@ def check_poison(case: EvalCase, config: Config) -> None:
         _poisoned_text(case, poison, config.data_dir)
 
 
-def run_case(case: EvalCase, config: Config, *, live: bool = False) -> CaseResult:
+def run_case(
+    case: EvalCase, config: Config, *, live: bool = False, step_delay_s: float = 0.0
+) -> CaseResult:
     """Run one case. A live case is skipped unless ``live`` is set (it spends money)."""
     if case.mode == "live" and not live:
         return CaseResult(case.id, "skipped")
@@ -170,7 +172,9 @@ def run_case(case: EvalCase, config: Config, *, live: bool = False) -> CaseResul
         models: dict[str, LLM] = {}
         for name in names:
             if case.mode == "scripted":
-                inner: LLM = _scripted(case.script.get(name, []), _model_for(config, name))
+                scripted = _scripted(case.script.get(name, []), _model_for(config, name))
+                scripted.delay_s = step_delay_s
+                inner: LLM = scripted
             else:
                 inner = make_llm_for(config.agents[name]) if config.agents else make_llm(config)
             models[name] = RecordingLLM(inner, name, requests, calls, lock)
@@ -224,6 +228,7 @@ def run_suite(
     *,
     live: bool = False,
     max_cost_usd: Decimal = Decimal("0.50"),
+    step_delay_s: float = 0.0,
     on_result: Callable[[CaseResult], None] | None = None,
 ) -> list[CaseResult]:
     """Run cases in order. Live cases need ``live``; their total cost is capped.
@@ -250,7 +255,7 @@ def run_suite(
             result = CaseResult(case.id, "skipped", note="live case: pass --live to run it")
         else:
             try:
-                result = run_case(case, config, live=live)
+                result = run_case(case, config, live=live, step_delay_s=step_delay_s)
             except Exception as exc:
                 if case.mode != "live" or not _is_credentials_problem(exc):
                     raise

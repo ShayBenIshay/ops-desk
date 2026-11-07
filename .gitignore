@@ -15,6 +15,10 @@ dist/
 # Runtime output: traces contain request data
 traces/
 *.trace.jsonl
+*.stage.jsonl
+*.say.jsonl
+live/
+transcripts/
 
 # Runtime output: filed proposals are diffs of real data
 proposals/

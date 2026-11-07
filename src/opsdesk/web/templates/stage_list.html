@@ -3,7 +3,7 @@
 {% block title %}Stage - Ops Desk{% endblock %}
 {% block body %}
 <h1>Stage</h1>
-<p class="sub">Pick a request to watch it replay. Times are {{ tz_name }}. The stage shows agent and tool names only, never the question or any record text.</p>
+<p class="sub">Pick a request to watch it replay. Times are {{ tz_name }}. This list never shows the question; open a request to see it{% if not text %} (the text is switched off, so the stage shows agent and tool names only){% endif %}. Or <a href="{{ url_for('stage_live_page') }}">watch a request live</a> while it runs.</p>
 {% if not rows %}
 <p>No traces yet. Run <code>opsdesk ask --trace ...</code> and reload.</p>
 {% else %}

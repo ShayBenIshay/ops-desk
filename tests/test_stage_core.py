@@ -24,6 +24,17 @@ def test_the_player_logic_passes_its_node_tests():
     assert "stage core: ok" in done.stdout
 
 
+def test_the_pixel_art_passes_its_node_tests():
+    done = subprocess.run(
+        ["node", str(Path(__file__).parent / "js" / "stage_art_test.js")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "stage art: ok" in done.stdout
+
+
 def test_the_map_is_valid_json_and_names_a_home_for_every_cast_member():
     # Not Node-specific, but kept here with the other checks on the player's static files.
     stage_map = json.loads((STATIC / "stage-map.json").read_text(encoding="utf-8"))

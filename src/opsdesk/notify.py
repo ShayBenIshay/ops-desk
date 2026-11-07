@@ -1,6 +1,8 @@
 """Deliver alerts to the owner's phone. Stdlib only; the same approach as BusinessBrain's notifier.
 
-- A message is built only from ``Alert`` fields, which hold no names, questions or error text.
+- A message is built only from ``Alert`` fields: the message line (kind, agent, numbers, rule
+  names) and, when a context was given, the detail lines (a snippet of the question, a filed
+  proposal). Never error text, tool arguments or tool results.
 - Every alert is sent once: its key is recorded in a small state file, but only after Telegram
   accepted the message. A failed send records nothing, so the next run retries.
 - Failures are reported by kind (``URLError``), never with the exception text: that text can
@@ -19,12 +21,30 @@ from datetime import UTC, date, timedelta, tzinfo
 from pathlib import Path
 from typing import Any, Protocol
 
-from opsdesk.alerts import Alert
+from opsdesk.alerts import Alert, AlertContext
+from opsdesk.config import Config
+from opsdesk.proposals import ProposalStore
 from opsdesk.timeutil import local_hhmm, zone_name
+from opsdesk.tracing.events import TraceEvent
+from opsdesk.tracing.stage_live import read_say, transcripts_dir
 
 TELEGRAM_LIMIT = 4000  # the API allows 4096; leave room
 STATE_KEEP_DAYS = 30
 PREFIX = "ops-desk"
+DETAIL_LINE = 300  # one detail line, indent included
+
+
+def build_context(config: Config, events: list[TraceEvent]) -> AlertContext | None:
+    """What alert details are built from, or None when the text switch is off."""
+    if not config.stage.text:
+        return None
+    directory = transcripts_dir(config.trace.dir)
+    says = {t: read_say(directory, t) for t in {e.trace_id for e in events}}
+    try:
+        proposals = ProposalStore(config.proposals_dir).list()
+    except ValueError:  # a damaged proposal file must not stop the alerts
+        proposals = []
+    return AlertContext(says={t: s for t, s in says.items() if s}, proposals=proposals)
 
 
 class NotifyError(Exception):
@@ -75,7 +95,9 @@ def telegram_from_env(environ: Mapping[str, str] | None = None) -> TelegramNotif
 def _line(a: Alert, tz: tzinfo) -> str:
     agent = f" [{a.agent}]" if a.agent != "-" else ""
     trace = f" (trace {a.trace_id[:8]})" if a.trace_id else ""
-    return f"- {local_hhmm(a.ts, tz)} {a.kind}{agent} {a.message}{trace}"[:500]
+    head = f"- {local_hhmm(a.ts, tz)} {a.kind}{agent} {a.message}{trace}"[:500]
+    detail = [f"    {line}"[:DETAIL_LINE] for line in a.detail.splitlines() if line.strip()]
+    return "\n".join([head, *detail])
 
 
 def _header(count: int, first: bool, tz: tzinfo) -> str:

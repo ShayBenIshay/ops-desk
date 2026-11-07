@@ -7,7 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 from opsdesk.agent.llm import Effort
 from opsdesk.agent.specialists import DESK, SPECIALISTS
@@ -27,6 +27,18 @@ class TraceConfig(BaseModel):
     # What tool arguments are written to the trace: "hash" (default, fingerprint only),
     # "full" (the arguments themselves), or "none".
     args: ArgsMode = "hash"
+    # Write live stage events next to the traces (<dir>/live/) so the stage can be watched while a
+    # run happens. They hold only agent/tool/rule names, ids, times and numbers; no record text.
+    live: bool = True
+
+
+class StageConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Show record text (questions, answers, names, amounts) on the stage and in Telegram.
+    # One switch for both. On by default: this is the owner's own back office. Turn it off
+    # for a product or a client who must not see their data on screen.
+    text: bool = True
 
 
 class AgentSettings(BaseModel):
@@ -49,6 +61,7 @@ class Config(BaseModel):
     timezone: str = "UTC"
     trace: TraceConfig = TraceConfig()
     alerts: AlertsConfig = AlertsConfig()
+    stage: StageConfig = StageConfig()
     # Where proposed diffs are filed. Must be outside data_dir: agents never write to the data.
     proposals_dir: Path = Path("proposals")
     pricing_file: Path | None = None  # overrides the price table shipped with the package

@@ -22,6 +22,12 @@ policy. `examples/acme-agency/` is a fully synthetic deployment.
   writing such a check, allow-list what may be printed (see `doctor.py`): a pattern that prints
   "whatever looks like a field name" leaks text from inside notes.
 - Real client data reaches the API on live runs. Keep live trials small and say so.
+- **Record text may be shown to the user, on purpose (decided 2026-11-07).** The stage UI and
+  Telegram show questions, answers, client names and amounts for the user's own businesses
+  (Acme demo data and the user's private data). One switch, `stage.text` (default on), turns it
+  off for a future product or a real client; nobody works on that now. This does not change
+  the rule above for tracked files: real names, amounts and keys never go in the repo. See
+  "Stage text channel".
 - Money is `Decimal` + currency, never float; mixed currencies are never summed or converted.
   Figures the model reports come from tools, not from its own arithmetic.
 - Error messages must name fields and reasons but never echo data values.
@@ -44,6 +50,8 @@ policy. `examples/acme-agency/` is a fully synthetic deployment.
   cases (free). Add `--live` for the real-model cases (about $0.20 for all 18, capped by
   `--max-cost-usd`, default 0.50), `--case <id>` to pick cases, `--show-answers` to print the
   answer of each failed case. Live: `uv run --env-file .env opsdesk eval ... --live`.
+  `--step-delay-ms N` waits N ms in every scripted model call, so a free run can be watched on
+  the live stage (scripted models only).
 - Chat (ask in a loop, review proposals; each question independent, `/help` inside):
   `uv run --env-file .env opsdesk chat --config <config> [--session-max-cost-usd 2.00]`
 - Review proposed changes: `uv run opsdesk proposals list|show|discard <id> --config <config>`
@@ -76,7 +84,9 @@ content), `tools/` (`registry.py`, read tools in `builtin.py`, propose-tier tool
 deny by default), `rules.py` (change-level rules on a diff), `proposals.py` (`ProposalService`,
 store, statuses), `yaml_edit.py` (line-level edits that leave every other byte alone),
 `chat.py` (the `chat` loop), `render.py` (clean_text, cost footer), `review.py` (proposal
-list/show shared by `proposals` and `chat`), `confirm.py` (the human-only "payment received" proposal), `doctor.py`, `tracing/`, `agent/` (llm boundary, loop, prompt, scripted test model), `app.py`,
+list/show shared by `proposals` and `chat`), `confirm.py` (the human-only "payment received" proposal), `doctor.py`, `tracing/` (spans, sinks, cost; `stage_events.py` the text-free `StageEvent`,
+`stage_live.py` the live emitter and readers, `stage_text.py` the `Say` record and tool phrases),
+`agent/` (llm boundary, loop, prompt, scripted test model), `app.py`,
 `cli.py`, `config.py`, `evals/` (`cases.py` case format, `checks.py`, `runner.py`, `report.py`),
 `alerts.py` (alert rules, pure), `notify.py` (Telegram delivery and sent-state), `timeutil.py`
 (time zones), `web/` (the Flask dashboard: `app.py`, `data.py`, `access.py`, `stage.py`, `templates/`,
@@ -199,9 +209,13 @@ the synthetic traces.
   (the gateway refused a tool call; counted from `policy_decision` spans named `deny`, so a denial
   is not counted twice). A tool that returns a readable error (unknown client, refused write) is
   normal and does not alert. Each alert has a stable `key` used for dedup.
-- **Alert text is built only from kind, agent, numbers and policy rule names.** Never the request
-  name (that is the question in `args: full`), an `error` string, a tool result or a client name,
-  because it leaves the machine. A test plants such text and checks it never appears.
+- **Alert text** is built from kind, agent, numbers and policy rule names. With `stage.text` on
+  (default) a message also carries a short snippet of the request's question and proposal
+  details, taken from the transcript (see "Stage text channel"). Never an `error` string, a tool
+  result or tool arguments. A test plants such text and checks it never appears. A `proposal`
+  alert (`alerts.on_proposals`, only with text on) names a filed proposal: id, file, a snippet
+  of its reason, and the `proposals show` command. The dashboard passes no context, so its
+  alerts carry no record text.
 - **Delivery** (`notify.py`, copied in approach from BusinessBrain's notifier, not imported): stdlib
   `urllib`, `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` from the environment (a separate bot, messages
   start `ops-desk:`). Sent keys go in `alerts.state_file` (default `alerts-sent.json` next to the
@@ -342,10 +356,12 @@ and in a real browser on synthetic traces.
 
 - **Scene builder** (`web/stage.py`, pure): spans in, timed steps out (`say`, `walk`, `work`,
   `think`, `paper`, `guard`, `emote`, `coins`). Timing is compressed (fixed step lengths), not the
-  real latency. Parallel `ask_*` calls play one after another. **Only allow-listed words leave it**:
-  agent, tool and rule names that look like plain identifiers (a model can invent a tool name),
-  fixed phrases, numbers. Never the request name, an error, arguments, meta or a client name. A
-  test plants text in every recorded field. Unknown tools or agents still get a generic step.
+  real latency. Parallel `ask_*` calls play one after another. **The event stream is text-free**:
+  `StageEvent` (`tracing/stage_events.py`) holds only agent, tool and rule names that look like
+  plain identifiers (a model can invent a tool name), ids, times and numbers; a schema test fails
+  on any bare `str` field. Record text travels only in the separate `Say` channel (see "Stage
+  text channel"). A test plants text in every recorded field. Unknown tools or agents still get a
+  generic step.
 - **Routes**: `/stage` (picker; never shows the request name), `/stage/<id>`, `/api/stage/<id>`,
   `/stage-assets/<file>` (one fixed folder, only js/json/png/gif/webp, content types set in code
   because Windows can serve `.js` as `text/plain`, which `nosniff` then blocks). All go through the
@@ -387,8 +403,8 @@ Slices, each useful alone and needing the user's go-ahead and a design first:
 
 1. **Shared event format**: one `StageEvent` type (`turn_start`, `tool_start`, `tool_end`,
    `delegate_start`, `delegate_end`, `needs_you` = a proposal was filed or a call denied,
-   `turn_end`). Replay builds it from spans; live will emit it. Must keep the allow-list rule; the
-   planted-text test is extended to every event type.
+   `turn_end`). Replay builds it from spans; live will emit it. **Built** (see
+   `docs/design/stage-events-and-live.md`); `StageEvent` stays text-free.
 2. **Inspector and follow**: click an agent, follow it, side panel with tools, tier, model, cost,
    denials from the trace. Same page, GET only, strict CSP.
 3. **Recap card** after a replay: steps, cost, delegations, denials, proposals filed. Numbers from
@@ -402,6 +418,47 @@ Slices, each useful alone and needing the user's go-ahead and a design first:
    is a separate later slice with its own design (POST route, cost cap, CSRF).
 
 Later: layout editor; dev agent in the stage (with VPS stage 3); login and phone (with the VPS).
+
+### Stage text channel (designed with the user 2026-11-07; see docs/design/stage-text-channel.md)
+
+The stage and Telegram show what was asked and answered. Decided with the user: a separate text
+channel, one switch `stage.text` (default on), bubbles short (about 120 chars, cut at a word
+boundary) with the full text (up to 4000 chars) in a side log, tool steps as phrases ("Looking up
+payments"), transcripts in `<trace dir>/transcripts/` kept like traces, text only through routes in
+the `sensitive` access tier (today: localhost and the switch on; a login later), `ask` and `chat`
+always record, old traces replay without text. Telegram: today's alerts plus a snippet of the
+question, and a "proposal filed" message; not one message per request. Build steps: 0 this section
+and the setting, 1 `Say` type and tool phrases, 2 capture and the single writer, 3 reducer (speak
+steps), 4 `sensitive` tier and text routes, 5 UI (bubbles, side log), 6 Telegram. **All six steps
+are built and verified offline and in a browser on the Acme desk (scripted eval with a delay).**
+
+- **Capture**: `Tracer.span(..., stage_text=question)` and `span.stage_answer` hold the text on the
+  `Span` only (never in the trace line). `StageEmitter` (`tracing/stage_live.py`, a tracer observer
+  built in `app.build_agent` when `trace.live` or `stage.text` is on) writes `live/<trace>.stage.jsonl`
+  (text-free `StageEvent`s, pruned after 24 h, newest 50 kept) and, with `stage.text` on,
+  `transcripts/<trace>.say.jsonl` (`Say`: ask / answer, speaker, to, cleaned text up to 4000 chars;
+  kept like traces). One per-run counter and one lock make the combined sequence gapless; the ask is
+  written right before its `run_start`, the answer right before its `run_end`; a failed write gives
+  its index back. Readers (`read_run`) show a run only up to the first gap, so a scene never changes
+  under a viewer. A run that did not end ok records a fixed phrase ("stopped: budget"), never partial
+  model text.
+- **Scene**: `web/stage.py` `steps_from_events(events, mode, says)`: `compressed` (replay) or
+  `realtime` (live: per-actor lanes, open steps). With `says` given (text on) there are `speak` steps
+  (bubble = the first ~120 chars at a word boundary, `log` = the full text), tool steps read as phrases
+  ("Looking up payments", from `tool_phrase`), and the question replaces "New request". Without
+  `says` the scene is exactly text-free.
+- **Routes**: open (text-free): `/api/stage/<id>`, `/api/stage/live`, `/api/stage/live/<id>?after=N`.
+  Sensitive (`@access.page(tier="sensitive")`: this machine and `stage.text` on, else 403):
+  `/api/stage/text/<id>`, `/api/stage/live/text/<id>?after=N`. Pages `/stage/<id>` and `/stage/live`
+  use the text routes and show the side log (an `<ol>` built with `textContent`; clicking a line jumps
+  to it) when text is on, the open routes otherwise. The overview shows "a request is running now".
+- **Telegram**: `notify.build_context` (None when text is off) gives `evaluate` the transcripts and the
+  proposal store; request alerts get a `Q: "..."` line (about 100 chars), a denial names the refused
+  tools, a filed proposal makes its own alert. Telegram is not E2E encrypted; the user accepted that.
+- **Dev server** is threaded (`web.serve`): the live page polls while other pages load.
+- **Limits**: replay of a run recorded before this had no transcript, so it shows no text; the live
+  page polls every 0.5 s (no streaming); parallel delegations keep the desk at home and only speaking.
+  Browser-verified on synthetic data only; a real `ask` has not been watched live yet.
 
 ### Operate track: terminal session (designed with the user 2026-11-07; items 1 and 2 built)
 

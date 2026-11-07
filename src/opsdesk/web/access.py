@@ -1,9 +1,10 @@
 """The one gate every page goes through.
 
-Each page is tagged with a tier by ``@page``. Today only ``open`` exists, and it means "a browser
-on this machine". A route with no tier is refused, so a page added without thinking about who may
-see it is closed by default. When a login exists, the sensitive tier (client and payment data,
-proposal diffs) gets its check here and nowhere else.
+Each page is tagged with a tier by ``@page``. ``open`` means "a browser on this machine".
+``sensitive`` is for anything that can carry record text (questions, answers, client names,
+amounts): today it means the same machine and the ``stage.text`` setting switched on; when a login
+exists, that check is added here and nowhere else. A route with no tier, or a tier nobody defined,
+is refused, so a page added without thinking about who may see it is closed by default.
 """
 
 from __future__ import annotations
@@ -57,7 +58,7 @@ def _is_local() -> bool:
     return request.remote_addr in LOCAL_ADDRS and _host_name(request.host) in LOCAL_HOSTS
 
 
-def install(app: Flask) -> None:
+def install(app: Flask, sensitive_enabled: Callable[[], bool] = lambda: False) -> None:
     @app.before_request
     def gate() -> None:
         if not _is_local():
@@ -65,8 +66,11 @@ def install(app: Flask) -> None:
         if request.endpoint is None:  # no such page: let Flask answer 404
             return
         tier = getattr(app.view_functions[request.endpoint], "tier", None)
-        if tier != "open":  # untagged, or a tier that has no login to check yet
-            abort(403)
+        if tier == "open":
+            return
+        if tier == "sensitive" and sensitive_enabled():
+            return
+        abort(403)  # untagged, an unknown tier, or sensitive while it is switched off
 
     @app.after_request
     def headers(response):  # type: ignore[no-untyped-def]
