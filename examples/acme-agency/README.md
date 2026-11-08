@@ -1,7 +1,7 @@
 # Acme Agency - synthetic demo deployment
 
 All names, numbers and contacts are invented. The data mirrors the *shape* of a real
-BusinessBrain-style knowledge base and is deliberately seeded with the cases an agent tends to
+Business KB-style knowledge base and is deliberately seeded with the cases an agent tends to
 get wrong. Tests and (later) evals rely on them, so change them with care.
 
 | Case | Where | Why it matters |

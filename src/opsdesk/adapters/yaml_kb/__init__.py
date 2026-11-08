@@ -1,4 +1,4 @@
-"""Adapter for the file layout used by BusinessBrain-style knowledge bases.
+"""Adapter for the file layout used by Business KB-style knowledge bases.
 
     clients/<slug>.md          Markdown + YAML frontmatter
     <self profile>.md          the business itself (filename comes from config)

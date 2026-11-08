@@ -1,4 +1,4 @@
-"""Deliver alerts to the owner's phone. Stdlib only; the same approach as BusinessBrain's notifier.
+"""Deliver alerts to the owner's phone. Stdlib only; the owner's other notifier, same approach.
 
 - A message is built only from ``Alert`` fields: the message line (kind, agent, numbers, rule
   names) and, when a context was given, the detail lines (a snippet of the question, a filed

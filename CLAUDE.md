@@ -78,7 +78,7 @@ policy. `examples/acme-agency/` is a fully synthetic deployment.
 ## Layout
 
 `src/opsdesk/`: `domain/` (money, partial dates, Owner = client | self entity, models, calc),
-`adapters/yaml_kb/` (reads BusinessBrain-style files; `validate_text` runs the loader over proposed
+`adapters/yaml_kb/` (reads Business KB-style files; `validate_text` runs the loader over proposed
 content), `tools/` (`registry.py`, read tools in `builtin.py`, propose-tier tools in `propose.py`),
 `policy.py` (policy config models: agents, risk tiers, rules), `gateway.py` (`PolicyGateway`,
 deny by default), `rules.py` (change-level rules on a diff), `proposals.py` (`ProposalService`,
@@ -139,19 +139,14 @@ Known limits:
 - A trailing comment on a one-line flow entry makes it non-editable (reported by `doctor`).
 - Only `payments.yaml` and `tasks.yaml` have propose tools; hours, leads and reminders are read-only.
 
-- **3 Multi-agent**: built and tested offline (scripted models); not yet run live. Details below.
+- **3 Multi-agent**: built, tested offline (scripted models) and run live. Details below.
   A local-LLM provider adapter is deliberately skipped for now (a nice add-on later; the `LLM`
   interface is the seam).
 - **4 Monitoring**: done, see "Phase 4 as built" below.
 - **5 Hardening**: done, see "Phase 5 as built" below.
-- **6 Not now**: the tenant-scoped customer-facing agent (clients talking to an agent). The user
-  decided (2026-11-06) that for now clients do not talk to the agents: the user talks to the
-  client themselves and relays the client's messages to ops-desk. They may revisit it later, once
-  they fully trust the agent. Do not propose it or start it unprompted; the desk stays an
-  owner-only back office. If it ever returns, the points to design first are tenant isolation
-  enforced in the gateway (not the prompt), client identity, untrusted client text as the main
-  injection threat, a per-client field allow-list, read-only or owner-approved drafts, per-client
-  cost limits, and privacy retention. It also needs the VPS and a login first.
+- **6 Not now**: a customer-facing agent (clients talking to an agent). Decided against for
+  now: the owner relays client messages. Do not propose or start it unprompted; the desk stays
+  an owner-only back office. If it returns, design tenant isolation in the gateway first.
 
 ### Phase 5 as built
 
@@ -222,7 +217,7 @@ the synthetic traces.
   alert (`alerts.on_proposals`, only with text on) names a filed proposal: id, file, a snippet
   of its reason, and the `proposals show` command. The dashboard passes no context, so its
   alerts carry no record text.
-- **Delivery** (`notify.py`, copied in approach from BusinessBrain's notifier, not imported): stdlib
+- **Delivery** (`notify.py`, copied in approach from the owner's other notifier, not imported): stdlib
   `urllib`, `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` from the environment (a separate bot, messages
   start `ops-desk:`). Sent keys go in `alerts.state_file` (default `alerts-sent.json` next to the
   config, gitignored) and are recorded only after Telegram accepts the message, so a failed send
@@ -267,90 +262,11 @@ the synthetic traces.
   (`--days`, default 7) as one message, so check with `--dry-run` first. Traces recorded with
   `args: full` show their question text and arguments on the dashboard.
 
-### Planned: VPS, dev agent, data proposals as PRs (agreed 2026-11-06, nothing built yet)
+### Planned, not built
 
-Agreed with the user in discussion; present a design before coding each stage, as usual.
-Principle: **agents propose, the user approves twice** (start of work, merge of the result), and the
-dev zone never sees business data.
-
-- **Two zones.** Ops zone = ops-desk + business data (clients, hours, payments, traces) on the VPS,
-  reachable only over Tailscale/WireGuard. Dev zone = GitHub-hosted runs on throwaway clones. The
-  dev agent gets a task spec (repo, description, acceptance) and never client profiles, rates,
-  payments or notes.
-- **Dev agent = option A: the Claude Code GitHub Action, not an engine agent.** It lives in each
-  repo's workflow file. The engine side is only a desk tool that files the task. An engine-built
-  dev agent (needs the `execute` tier, now hard-denied, plus a sandbox) is a possible later swap
-  behind the same `ask_dev` tool.
-- **Repo opt-in.** The user chooses the repos. The agent works only where the GitHub App is installed
-  and the workflow file exists. Start with 1-2 internal repos (WordPress themes/plugins, PHP API
-  server) and add tests to them first. PaiDevo (a startup, not the user's org) is out of scope.
-- **Identity**: a GitHub App (bot, per-repo install, short-lived tokens, contents + pull requests +
-  issues write, no workflows permission). Data proposals use a **second, separate App** installed
-  only on the data repo, so a compromised dev agent cannot touch the data.
-- **Repo rules**: ruleset on `main` (PR required, the user's approval, no bypass, no force-push);
-  the bot pushes only to `agent/*` branches and cannot merge or approve; CODEOWNERS covers
-  `.github/` so the agent cannot rewrite workflows or its own limits. Beware: a branch pushed to
-  the same repo can trigger CI that sees secrets, so use environment protection.
-- **Gate 1 = the `agent-approved` label** on an issue (the workflow checks who added it). The desk
-  files the issue but never adds the label. **Gate 2** = reviewing and merging the PR.
-- **Cost caps per task**: `--max-turns`, `timeout-minutes`, and a separate Anthropic workspace/key
-  for the dev agent with a monthly spend limit (the hard dollar ceiling).
-- **Data repo (BusinessBrain) hardening**: stays private, never forked, no Pages, Actions disabled
-  on it; 2FA/passkeys; secret scanning and push protection; ruleset as above; the proposals App
-  can push only `agent/*`; PR bodies carry ids and rule results, not note text; turn off PR email
-  notifications for that repo (emails can carry diff text), use mobile push; read-only deploy key
-  on the VPS; App private key `chmod 600` and rotated; disk encryption on the user's machines.
-  Remember git history is permanent.
-- **Telegram triggers**: parked, maybe never. Phone path for now is the GitHub mobile app (add the
-  label). The dashboard UI comes after the login.
-
-Stages (each useful alone; 1 and 2 are independent):
-
-1. **Dev agent on GitHub, no ops-desk code**: Anthropic workspace + key with limit; GitHub App;
-   repo ruleset + CODEOWNERS template; workflow template (label trigger, actor check, caps);
-   baseline CI and tests for the 1-2 repos (`php -l`, PHPCS, whatever tests exist or are added);
-   pilot with one small issue and read the cost.
-2. **VPS foundation**: provision and harden (non-root, SSH keys, firewall, Tailscale, auto
-   updates); install uv + ops-desk with a `chmod 600` env file; `opsdesk serve` under systemd on
-   localhost; read-only data clone with deploy key + cron pull; encrypted off-box backups; `doctor`.
-3. **Desk starts dev tasks**: `propose_dev_task` (creates the issue with spec + cap, never labels)
-   and read-only `list_dev_tasks`; client-to-repo mapping in the deployment config; allow-listed
-   spec fields; policy entries; injection tests and eval cases (a fooled model cannot label, merge
-   or reach other repos); task id linked to the trace.
-4. **Data proposals become PRs**: publisher pushes `agent/<proposal-id>` from its own clone (never
-   from the data checkout, so "the engine never writes to the data folder" still holds) and opens a
-   PR after the usual rules and loader checks; proposal statuses follow PR state; `confirm-payment`
-   files a PR the same way; tests against a local fake remote; then rewrite the "apply" rules above
-   ("merge is the apply").
-5. **Monitoring and UI**: dev alerts (workflow failed, task over cap, PR waiting); dashboard login;
-   then UI slices. Dev-agent events join the stage through its provider interface (see "Stage
-   plan"); no stage work for it before stage 3.
-
-UI idea to design later (the user has more ideas): click a client, ask about it ("X wants a new
-form on his page, how long?"). The page passes the client as structured context (an id, not text
-the model reads); the answer is read-only and can offer "Create dev task". Needs live progress
-instead of a spinner, and the login first.
-
-### Wanted later: a UI (not a phase)
-
-The user wants a UI over the agents, clients, tasks, payments and so on, with dashboards and
-monitoring. The phase 4 dashboard is its first slice (read-only, localhost, traces, overview,
-proposal metadata). Everything beyond that is deliberately not designed or scheduled: do not add it
-as a phase or start it unprompted. It needs to be designed together with the user when the time
-comes, and it should be broken into small, independently useful slices.
-
-Already discussed and agreed with the user (build on this, do not re-argue it):
-
-- Server-rendered Python (Flask) first; React only if the "operate" half later needs rich
-  interactivity. The data layer returns plain data and a JSON API exists, so only the front end
-  would be replaced.
-- Next slices, each needing the user's go-ahead: pages for clients, payments and tasks (these show
-  real business data, so they are the **sensitive tier** behind a login), and proposal diffs.
-- The user wants to use it from their phone eventually, mainly to tell agents what to work on while
-  away. That is a different category from read-only: it needs real auth before anything leaves
-  localhost, and it must keep the rule that an agent only files proposals and the user applies them
-  deliberately. Not urgent. Phone priorities, in the user's words: watch what agents are doing, ask
-  the desk, and add the `agent-approved` label / review PRs (GitHub mobile app covers the last one).
+Plans live in `docs/plans/`: `vps-and-dev-agent.md` (VPS, a GitHub dev agent, data proposals
+as PRs) and `ui-and-stage.md` (UI slices, stage slices 4 and 5). Present a design before
+coding any stage, as usual. Do not start them unprompted.
 
 ### The stage (UI slice 1, built; agreed with the user 2026-11-07)
 
@@ -388,42 +304,10 @@ and in a real browser on synthetic traces.
   phone width unchecked, no favicon (a harmless 404).
 - Do not start the next slices unprompted; present a design first, as usual.
 
-### Stage plan (agreed 2026-11-07; slices 1, 2, 3 and 6 are built, 4 and 5 are not)
+### Stage plan
 
-Ideas taken from two MIT projects, reviewed by the user. From `harishkotra/agent-office` (presentation
-only): click-to-follow plus an inspector, persistent emote bubbles, a layout editor saved as JSON,
-a recap card, eval-as-game, meters driven by real numbers only. Skipped: autonomous think loops,
-agents hiring agents, `code_execute`, personalities, random meters. From `pablodelucca/pixel-agents`:
-one normalized event model, a "needs you" bubble, a tile office with BFS pathfinding, asset
-manifests, a provider interface. Pixel Agents itself cannot show ops-desk (it reads Claude Code CLI
-sessions through hooks); we write our own on the pure, Node-tested core. The goal is unchanged:
-learn by building it by hand (tool layer, gateway, traces, evals), not by rebuilding on MCP.
-
-Decisions (do not re-argue): the stage complements the dashboard (dashboard = numbers and
-monitoring, stage = watch and operate); the inspector and recap live on the stage page; live mode on
-localhost comes before the login; the GitHub dev agent joins the same stage later through a provider
-interface; stage work is independent of the VPS and stays on localhost; art is drawn in code, or
-from CC0/MIT packs whose licence is checked first (Metro City by JIK-A-4 is unchecked, so off).
-
-Slices, each useful alone and needing the user's go-ahead and a design first:
-
-1. **Shared event format**: one `StageEvent` type (`turn_start`, `tool_start`, `tool_end`,
-   `delegate_start`, `delegate_end`, `needs_you` = a proposal was filed or a call denied,
-   `turn_end`). Replay builds it from spans; live will emit it. **Built** (see
-   `docs/design/stage-events-and-live.md`); `StageEvent` stays text-free.
-2. **Inspector and follow**: click an agent, follow it, side panel with tools, tier, model, cost,
-   denials from the trace. Same page, GET only, strict CSP. **Built** (see "Stage inspector and recap").
-3. **Recap card** after a replay: steps, cost, delegations, denials, proposals filed. Numbers from
-   the trace, never from model text. **Built.**
-4. **Top-down prototype** beside the side-scroller: tile map in `stage-map.json`, BFS in the pure
-   core, idle/walk/work/read poses. The user picks one afterwards. Core stays pure.
-5. **Eval-as-game**: replay a scripted injection case and watch the guard block it. Evals still
-   refuse `private/`.
-6. **Live view on localhost**: the tracer emits slice-1 events, streamed over a GET-only channel
-   through the same localhost gate, watching runs started from the CLI. Read-only. Asking from the UI
-   is a separate later slice with its own design (POST route, cost cap, CSRF).
-
-Later: layout editor; dev agent in the stage (with VPS stage 3); login and phone (with the VPS).
+Slices 1, 2, 3 and 6 are built (sections below). Slices 4 (top-down map) and 5
+(eval-as-game) are planned in `docs/plans/ui-and-stage.md`.
 
 ### Stage text channel (designed with the user 2026-11-07; see docs/design/stage-text-channel.md)
 
@@ -540,7 +424,7 @@ Rules the chat keeps:
 - `review.py` is shared with `opsdesk proposals list|show|discard` (output unchanged).
 
 Limits: one-line questions only; a question cannot start with `/`; the cap is not enforced across
-separate chat sessions; not yet tried live (first live trial: keep it small and say so).
+separate chat sessions; tried live.
 
 ### Phase 3 as built
 
