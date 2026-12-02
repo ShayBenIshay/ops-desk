@@ -3,8 +3,8 @@
 ## Reporting a problem
 
 Please do not open a public issue for a security problem. Email **shaybishay@gmail.com** with what
-you found and how to reproduce it. This is a personal project, so there is no formal response time,
-but reports are read.
+you found and how to reproduce it. This is an open-source project maintained by one person, so
+there is no formal response time, but reports are read.
 
 ## Trust boundaries
 

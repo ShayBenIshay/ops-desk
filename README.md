@@ -1,14 +1,19 @@
 # ops-desk
 
-A multi-agent "back-office desk" built on the plain Claude API, with no agent framework. It is a
-learning and portfolio project that practises four things by building each by hand:
+An open-source platform for operating agents, built on the plain Claude API with no agent
+framework. A **desk agent** is the single point of contact: it takes your request and delegates the
+work to **specialist agents**, while the platform enforces what each agent may do and tracks what it
+costs.
 
-- **Tool calling**: a hand-written tool registry and agent loop.
-- **Multi-agent orchestration**: a desk agent that delegates to specialists (finance, planner).
-- **Safe agent actions**: per-agent tool allowlists, risk tiers, and a rule that agents never write
-  to your data. They file *proposals* (diffs) and you apply them yourself.
-- **Observability**: a trace per request with latency, tokens and cost, plus alerts, a dashboard
-  and a "stage" that replays or live-watches a request as a small pixel-art scene.
+- **Orchestration**: the desk delegates to specialists (today finance and planner), each with its
+  own model, budget and tools, through a hand-written tool registry and agent loop.
+- **Permissions and restrictions**: a policy gateway with per-agent tool allowlists and risk tiers,
+  and a rule that agents never write to your data. They file *proposals* (diffs) and you apply them
+  yourself.
+- **Cost tracking and observability**: a trace per request with latency, tokens and cost, cost
+  caps, alerts, and a dashboard.
+- **A UI to watch the agents**: a "stage" that replays or live-watches a request as a small
+  pixel-art scene. Interacting with the agents from the UI is on the [roadmap](docs/plans/roadmap.md).
 
 The engine is business-agnostic. A *deployment* supplies the data, config and policy.
 [`examples/acme-agency/`](examples/acme-agency/) is a fully synthetic deployment (made-up clients,
@@ -108,7 +113,7 @@ src/opsdesk/   engine: domain, adapters, tools, gateway, proposals, agents, trac
 examples/      acme-agency: a synthetic deployment (data, configs, eval cases)
 tests/         offline tests, including the injection matrix
 docs/design/   design notes for the stage features
-docs/plans/    ideas that are agreed but not built
+docs/plans/    the roadmap (roadmap.md) and the plans behind it: agreed, not built
 CLAUDE.md      working notes for the AI assistant that helps build this repo
 ```
 
@@ -119,9 +124,10 @@ localhost. See [SECURITY.md](SECURITY.md) for the trust boundaries and how to re
 
 ## Status
 
-Single agent with tools, policy and proposals, multi-agent desk, monitoring, hardening, chat, and
-the stage are built. Not built: a hosted deployment (VPS), a GitHub dev agent and
-customer-facing agents. See [`docs/plans/`](docs/plans/).
+Built: a single agent with tools, policy and proposals, the multi-agent desk, monitoring,
+hardening, chat, and the stage. Next, in order: correct answers on real Business KB data, a hosted
+deployment, a web page with a login for operating the desk from a phone, agents defined by each
+deployment, and onboarding for new businesses. See the [roadmap](docs/plans/roadmap.md).
 
 ## License
 

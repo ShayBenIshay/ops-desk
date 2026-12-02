@@ -2,6 +2,10 @@
 
 Status: agreed in discussion, nothing built. A design is presented before each stage.
 
+**Where this sits in the [roadmap](roadmap.md) (2026-12-03):** stage 2 (VPS foundation) is
+milestone M2. Stage 4 (data proposals as PRs) and the dashboard login from stage 5 are part of M3.
+The dev agent, stages 1 and 3 and the dev alerts in stage 5, is **postponed**.
+
 Present a design before coding each stage.
 Principle: **agents propose, the owner approves twice** (start of work, merge of the result), and the
 dev zone never sees business data.
@@ -34,8 +38,9 @@ dev zone never sees business data.
   notifications for that repo (emails can carry diff text), use mobile push; read-only deploy key
   on the VPS; App private key `chmod 600` and rotated; disk encryption on the owner's machines.
   Remember git history is permanent.
-- **Telegram triggers**: parked, maybe never. Phone path for now is the GitHub mobile app (add the
-  label). The dashboard UI comes after the login.
+- **Phone path** (decided 2026-12-03): a web page with a login (roadmap M3), from which the owner
+  asks the desk and watches the answer; proposals are approved by merging their PR (the GitHub
+  mobile app works for that). Telegram stays for alerts only; Telegram triggers are not planned.
 
 Stages (each useful alone; 1 and 2 are independent):
 

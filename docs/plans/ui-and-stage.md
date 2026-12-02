@@ -2,6 +2,11 @@
 
 Status: stage slices 1, 2, 3 and 6 are built (see CLAUDE.md and docs/design/); the rest is a plan.
 
+**Where this sits in the [roadmap](roadmap.md) (2026-12-03):** the UI redesign, including stage
+slices 4 and 5 below, is **postponed**. Milestone M3 builds only what operating from a phone needs:
+a login, minimal mobile pages (ask, watch the answer live, list proposals), the "ask from the UI"
+route, and alert acknowledge (the task at the end of this file), all behind the same access gate.
+
 ## A UI (later, not a phase)
 
 The owner wants a UI over the agents, clients, tasks, payments and so on, with dashboards and

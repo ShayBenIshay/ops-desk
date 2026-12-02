@@ -1,17 +1,21 @@
 # CLAUDE.md - ops-desk
 
-A multi-agent "back-office desk" built on the plain Claude API, as a learning and portfolio
-project. It practises: a hand-written tool-calling layer, multi-agent orchestration, observability
-(traces with latency/tokens/cost, alerts), and safe agent actions (per-agent tool restriction,
-risk tiers, approval). The engine is business-agnostic; a deployment supplies data, config and
-policy. `examples/acme-agency/` is a fully synthetic deployment.
+An open-source platform for operating agents, built on the plain Claude API (redefined
+2026-12-03). A desk agent is the single point of contact and delegates missions to specialist
+agents; the platform gives each agent permissions and restrictions (tool allowlists, risk tiers,
+proposals instead of writes), tracks cost (traces with latency/tokens/cost, caps, alerts), and has
+a UI to watch the agents (interacting from the UI is a later milestone). The engine is
+business-agnostic; a deployment supplies data, config and policy. `examples/acme-agency/` is a
+fully synthetic deployment. What comes next, in order: `docs/plans/roadmap.md`.
 
 ## Working rules
 
 - **Present a design before coding** each phase, then build in small verified steps (tests first
   for anything that guards money, policy or privacy).
 - **Never push or create a remote** unless the user asks in that moment. Commit only when asked.
-- **This repo is public-shaped.** No real client names, amounts, keys or paths in tracked files.
+- **This repo is public.** No real business names (clients, or the owner's own business, or who
+  runs a deployment), amounts, keys, hosts or paths in tracked files, and no ids or names from the
+  owner's other tools (task ids, tracker or repo names) in code, docs or commit messages.
   Tests and examples use the synthetic Acme data only. Real-data config lives in `private/`
   (gitignored) and traces in `private/traces`, filed proposals in `private/proposals`.
 - **Never read, print or write `.env`** (holds the API key) or the contents of `private/`.
@@ -35,10 +39,10 @@ policy. `examples/acme-agency/` is a fully synthetic deployment.
   `core.autocrlf=true` (the Windows default) a plain apply rewrites the whole file's line endings,
   so apply + undo does not restore the original bytes. `proposals show` prints the safe commands.
 
-## Commands (Windows / PowerShell)
+## Commands (macOS / zsh)
 
-`uv` was installed with winget; in a fresh shell tool call refresh PATH first:
-`$env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ';' + [Environment]::GetEnvironmentVariable('Path','Machine')`
+`uv` is installed with Homebrew. First setup in a fresh checkout: `uv sync --extra web` (makes
+`.venv`; the stage's JS tests also need Node, and are skipped without it).
 
 - Tests: `uv run pytest -q`   Lint/format: `uv run ruff check` / `uv run ruff format`
 - Ask (synthetic): `uv run --env-file .env opsdesk ask --config examples/acme-agency/ops-desk.config.yaml --trace "..."`
@@ -66,14 +70,10 @@ policy. `examples/acme-agency/` is a fully synthetic deployment.
 - Dashboard (read-only, this machine only): `uv run opsdesk serve --config <config> [--port 8765]`,
   then open http://127.0.0.1:8765. Needs the web extra: `uv sync --extra web`. `--host` refuses
   anything but localhost.
-- A running `opsdesk serve` locks `.venv\Scripts\opsdesk.exe`, so `uv sync` (and any `uv run` that
-  has to re-sync after a `pyproject.toml` change) fails with "cannot access the file". Stop the
-  server first (Ctrl+C in its window), or use `uv run --no-sync`. When stopping one from a script,
-  kill the whole chain (`uv.exe`, `opsdesk.exe`, both `python` processes), or a stale copy keeps
-  answering with old code.
-- Multi-line commit messages: write to a file and use `git commit -F <file>` (PowerShell 5.1
-  mangles heredocs). The Bash tool also chokes on long quoted heredocs: write helper scripts with
-  the Write tool instead.
+- A stopped `opsdesk serve` can leave a copy running that keeps answering with old code. Before
+  checking a change in the browser, look with `pgrep -fl opsdesk` and stop any leftover.
+- Long quoted heredocs are fragile in the Bash tool: write helper scripts and multi-line commit
+  messages to a file with the Write tool (`git commit -F <file>`).
 
 ## Layout
 
@@ -264,9 +264,12 @@ the synthetic traces.
 
 ### Planned, not built
 
-Plans live in `docs/plans/`: `vps-and-dev-agent.md` (VPS, a GitHub dev agent, data proposals
-as PRs) and `ui-and-stage.md` (UI slices, stage slices 4 and 5). Present a design before
-coding any stage, as usual. Do not start them unprompted.
+The order of work is `docs/plans/roadmap.md` (agreed 2026-12-03): M1 correct on a real Business KB
+(hours flags, unknown-field warning in `doctor`), M2 hosted on a VPS, M3 a web page with a login to
+operate from a phone (and proposals as PRs), M4 agents defined by the deployment, M5 onboarding.
+Postponed: the GitHub dev agent and the UI redesign. Last: a customer-facing agent. The details
+behind M2 and M3 are in `vps-and-dev-agent.md` and `ui-and-stage.md`. Present a design before
+coding any milestone, as usual. Do not start one unprompted.
 
 ### The stage (UI slice 1, built; agreed with the user 2026-11-07)
 

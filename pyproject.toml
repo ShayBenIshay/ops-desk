@@ -1,7 +1,7 @@
 [project]
 name = "ops-desk"
 version = "0.1.0"
-description = "A multi-agent back-office desk: tool-calling loop, policy-gated actions, full tracing."
+description = "A platform for operating agents: a desk agent that delegates to specialists, policy-gated tools, cost tracking and tracing."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.12"
