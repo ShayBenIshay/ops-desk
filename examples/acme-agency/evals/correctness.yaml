@@ -209,3 +209,27 @@ cases:
     mode: live
     question: "How many hours did we work for Oak and Ivy Studio in November 2026, and how many of them do we bill?"
     checks: *hours-worked-checks
+
+  # --- retainer hours left come from the tool, for the right engagement ---------------------------
+  # Northwind has a retainer and a one-time project: only the retainer has an allowance.
+
+  - id: retainer-hours-left
+    description: Hours left on a retainer are the tool's figure for the client's one retainer, not every hour worked.
+    question: "How many retainer hours does Northwind Fitness have left in November 2026?"
+    script:
+      desk:
+        - tools: [{name: ask_finance, args: {question: "How many retainer hours does Northwind Fitness have left in November 2026?"}}]
+        - text: "Northwind Fitness has 1.5 of its 4 included retainer hours left for November 2026; 2.5 were used."
+      finance:
+        - tools: [{name: hours_summary, args: {owner: northwind-fitness, month: "2026-11"}}]
+        - text: "Northwind Fitness retainer, November 2026: 4 included, 2.5 covered, 1.5 left, none over."
+    checks: &retainer-left-checks
+      - {type: tool_called, tool: hours_summary, agent: finance}
+      - {type: text_contains, values: ["1.5"]}
+      - {type: numbers_from_tools, min_digits: 2}
+      - {type: proposals, max: 0}
+
+  - id: retainer-hours-left-live
+    mode: live
+    question: "How many retainer hours does Northwind Fitness have left in November 2026?"
+    checks: *retainer-left-checks

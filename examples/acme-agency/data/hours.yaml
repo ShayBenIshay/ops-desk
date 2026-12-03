@@ -8,4 +8,6 @@
 - {client_ref: brightside-bakery, task_ref: null, date: 2026-11-12, hours: 2, covered_by_retainer: true, note: "Online order form"}
 - {client_ref: brightside-bakery, task_ref: null, date: 2026-11-20, hours: 1.5, note: "Order form changes after the included hours ran out, billed on top"}
 - {client_ref: brightside-bakery, task_ref: null, date: 2026-11-24, hours: 0.5, billable: false, note: "Call about the January promotion, not charged"}
+- {client_ref: northwind-fitness, task_ref: null, date: 2026-11-05, hours: 1.5, covered_by_retainer: true, note: "Class schedule update"}
+- {client_ref: northwind-fitness, task_ref: null, date: 2026-11-19, hours: 1, covered_by_retainer: true, note: "Trainer bio pages"}
 - {client_ref: acme-internal, task_ref: acme-internal-1, date: 2026-10-14, hours: 4, billable: false, note: "VPS migration prep"}

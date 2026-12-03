@@ -26,7 +26,7 @@ SPECIALISTS: dict[str, Specialist] = {
             "finance",
             "Ask the finance specialist about money: what a client has been billed, paid or still "
             "owes, engagements and rates, expected vs received payments, and hours (worked, to "
-            "bill, or covered by a retainer). It can "
+            "bill, covered by a retainer, or retainer hours left). It can "
             "also propose a correction to the payments record (the owner reviews it). Like the "
             "planner, it can read a client's profile and notes (contact, service, offer and "
             "relationship history). Send one self-contained question and name the client.",

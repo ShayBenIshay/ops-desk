@@ -5,13 +5,16 @@ import pytest
 from pydantic import ValidationError
 
 from opsdesk.domain.calc import (
+    AmbiguousRetainer,
     BalanceNotDefined,
     compute_balance,
     hours_summary,
     net_monthly,
+    retainer_allowance,
+    retainer_with_allowance,
     term_months,
 )
-from opsdesk.domain.models import HoursLog
+from opsdesk.domain.models import Engagement, HoursLog
 from opsdesk.domain.money import CurrencyMismatch, Money
 from opsdesk.domain.ownership import ClientOwner, SelfOwner
 
@@ -170,3 +173,68 @@ def test_unbilled_hours_on_the_acme_data(kb):
     assert oak.total_hours == Decimal("4")
     internal = hours_summary(kb.hours(owner=SelfOwner()), "2026-10")
     assert (internal.to_bill_hours, internal.unbilled_hours) == (0, Decimal("4"))
+
+
+# --- retainer hours left ------------------------------------------------------------------------
+
+
+def deal(id="r", cadence="retainer", included="5", status="active") -> Engagement:
+    return Engagement(
+        id=id,
+        client=ClientOwner(slug="c"),
+        cadence=cadence,
+        included_hours=Decimal(included) if included is not None else None,
+        status=status,
+    )
+
+
+@pytest.mark.parametrize(
+    ("covered", "left", "over"),
+    [("3", "2", "0"), ("5", "0", "0"), ("6.5", "0", "1.5"), ("0", "5", "0")],
+)
+def test_hours_left_never_go_below_zero_and_the_excess_is_its_own_figure(covered, left, over):
+    month = hours_summary([entry(covered, covered_by_retainer=True)], "2026-11")
+    a = retainer_allowance(deal(), month)
+    assert (a.engagement_id, a.included_hours, a.covered_hours) == ("r", 5, Decimal(covered))
+    assert (a.hours_left, a.over_allowance_hours) == (Decimal(left), Decimal(over))
+
+
+def test_only_hours_covered_by_the_retainer_use_the_allowance():
+    logs = [entry("2", covered_by_retainer=True), entry("3"), entry("1", billable=False)]
+    a = retainer_allowance(deal(), hours_summary(logs, "2026-11"))
+    assert (a.covered_hours, a.hours_left) == (Decimal("2"), Decimal("3"))
+
+
+def test_the_one_active_or_paused_retainer_with_included_hours_is_chosen():
+    project = deal("p", cadence="one-time", included=None)
+    assert retainer_with_allowance([project, deal("r")]).id == "r"
+    assert retainer_with_allowance([deal("r", status="paused")]).id == "r"
+
+
+@pytest.mark.parametrize(
+    "deals",
+    [
+        [],
+        [deal(cadence="hourly", included=None)],
+        [deal(included=None)],  # a retainer with no allowance
+        [deal(status="completed")],
+        [deal(status="churned")],
+        [deal(status="delivered")],
+    ],
+)
+def test_no_allowance_when_no_retainer_qualifies(deals):
+    assert retainer_with_allowance(deals) is None
+
+
+def test_two_qualifying_retainers_are_never_guessed_between():
+    with pytest.raises(AmbiguousRetainer) as caught:
+        retainer_with_allowance([deal("c-a"), deal("c-b", status="paused")])
+    assert "c-a" in str(caught.value) and "c-b" in str(caught.value)
+
+
+def test_a_second_deal_does_not_hide_the_retainer_on_the_acme_data(kb):
+    northwind = ClientOwner(slug="northwind-fitness")
+    retainer = retainer_with_allowance(kb.engagements(client=northwind))
+    assert retainer.id == "northwind-fitness-retainer"
+    a = retainer_allowance(retainer, hours_summary(kb.hours(owner=northwind), "2026-11"))
+    assert (a.included_hours, a.covered_hours, a.hours_left) == (4, Decimal("2.5"), Decimal("1.5"))

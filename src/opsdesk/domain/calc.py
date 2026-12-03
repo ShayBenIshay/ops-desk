@@ -144,3 +144,54 @@ def hours_summary(logs: Iterable[HoursLog], month: str) -> HoursSummary:
         carried_out_hours=out,
         carried_in_hours=inn,
     )
+
+
+class AmbiguousRetainer(ValueError):
+    """More than one retainer could hold the allowance; hours do not say which one they count
+    against, so none is chosen."""
+
+    def __init__(self, ids: list[str]):
+        super().__init__(
+            f"more than one active retainer with included hours ({', '.join(ids)}); hours do not "
+            "say which one they count against"
+        )
+
+
+class RetainerAllowance(BaseModel):
+    engagement_id: str
+    included_hours: Decimal
+    covered_hours: Decimal  # the month's billable hours counted against the allowance
+    hours_left: Decimal  # included - covered, never below 0
+    over_allowance_hours: Decimal  # covered beyond the included hours, never below 0
+
+
+def retainer_with_allowance(engagements: Iterable[Engagement]) -> Engagement | None:
+    """The owner's one active or paused retainer with ``included_hours``; None if there is none.
+
+    Uses today's status and allowance: a retainer since completed or churned does not count, even
+    for a month when it was active. Raises AmbiguousRetainer rather than guess between several.
+    """
+    candidates = [
+        e
+        for e in engagements
+        if e.cadence == "retainer"
+        and e.included_hours is not None
+        and e.status in ("active", "paused")
+    ]
+    if len(candidates) > 1:
+        raise AmbiguousRetainer([e.id for e in candidates])
+    return candidates[0] if candidates else None
+
+
+def retainer_allowance(e: Engagement, month: HoursSummary) -> RetainerAllowance:
+    """How much of the retainer's included hours ``month`` used and has left."""
+    if e.included_hours is None:
+        raise ValueError(f"{e.id} has no included_hours")
+    included, covered = e.included_hours, month.covered_hours
+    return RetainerAllowance(
+        engagement_id=e.id,
+        included_hours=included,
+        covered_hours=covered,
+        hours_left=max(included - covered, Decimal(0)),
+        over_allowance_hours=max(covered - included, Decimal(0)),
+    )

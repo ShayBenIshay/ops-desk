@@ -12,7 +12,7 @@ def test_unmodeled_fields_cover_every_source_and_the_acme_data_has_none(kb):
     reports = kb.unmodeled_fields()
     assert list(reports) == list(DOCTOR_SOURCES)
     assert {name: r.unmodeled for name, r in reports.items() if r.unmodeled} == {}
-    assert (reports["hours"].records, reports["clients"].records) == (11, 7)
+    assert (reports["hours"].records, reports["clients"].records) == (13, 7)
     assert reports["self_profile"].records == 1
     # the raw keys the loader renames count as modeled, and what it fills in itself does not
     assert "client_ref" in reports["hours"].modeled and "owner" in reports["reminders"].modeled
@@ -36,7 +36,7 @@ def test_loads_every_entity_from_the_acme_data(kb):
     assert len(kb.engagements()) == 7
     assert len(kb.payments()) == 14
     assert len(kb.tasks()) == 16
-    assert len(kb.hours()) == 11
+    assert len(kb.hours()) == 13
     assert len(kb.leads()) == 1
     assert kb.self_profile().name == "Acme Agency (internal)"
 
@@ -134,13 +134,13 @@ def test_error_messages_name_the_field_but_never_echo_the_value(tmp_path):
 
 
 def test_hours_are_decimal(kb):
-    assert sum(h.hours for h in kb.hours()) == Decimal("22.5")
+    assert sum(h.hours for h in kb.hours()) == Decimal("25")
 
 
 def test_hours_flags_load_from_one_line_entries(kb):
     hours = kb.hours()
     assert sum(1 for h in hours if not h.billable) == 3
-    assert sum(1 for h in hours if h.covered_by_retainer) == 2
+    assert sum(1 for h in hours if h.covered_by_retainer) == 4
     assert all(h.billable for h in hours if h.covered_by_retainer)
 
 

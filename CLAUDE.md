@@ -51,7 +51,7 @@ fully synthetic deployment. What comes next, in order: `docs/plans/roadmap.md`.
 - Health check (read-only, counts and ids only, safe on real data): `uv run opsdesk doctor --config <config>`
 - Evals (synthetic configs only; refuses anything under `private/`):
   `uv run opsdesk eval --config examples/acme-agency/ops-desk.desk.config.yaml` runs the scripted
-  cases (free). Add `--live` for the real-model cases (12 of the 24, about 2 cents each, capped by
+  cases (free). Add `--live` for the real-model cases (13 of the 26, about 2 cents each, capped by
   `--max-cost-usd`, default 0.50), `--case <id>` to pick cases, `--show-answers` to print the
   answer of each failed case. Live: `uv run --env-file .env opsdesk eval ... --live`.
   `--step-delay-ms N` waits N ms in every scripted model call, so a free run can be watched on
@@ -291,11 +291,21 @@ the synthetic traces.
   tools) and are listed, not warned; a listed field the engine now models is a "remove it"
   warning. Warnings never fail the exit code (`result: OK, N warnings`). Top-level keys only:
   keys inside `log:` entries or amounts are not checked.
+- **Retainer hours left** (in `hours_summary`): `retainer_with_allowance` (`domain/calc.py`) picks
+  the owner's one `cadence: retainer` engagement with `included_hours` and status active or
+  paused; none means no allowance (`retainer: null` plus `retainer_note`), several is a warning
+  naming the ids and never a guess. `retainer_allowance` gives `hours_left` and
+  `over_allowance_hours` (both never below 0). Warnings, never a failed tool: covered hours over
+  the allowance, covered hours with no allowance, several retainers, an unreadable engagements
+  file. Limits: today's status and `included_hours` are used for every month, so a retainer since
+  completed shows no allowance for its old months. Acme: Northwind's retainer (beside its
+  one-time project) has 1.5 of 4 hours left in November; eval pair `retainer-hours-left`.
 
 ### Planned, not built
 
 The order of work is `docs/plans/roadmap.md` (agreed 2026-12-03): M1 correct on a real Business KB
-(hours flags, preset and unknown-field warning built; next retainer hours left), M2
+(hours flags, retainer hours left, preset and unknown-field warning built; next the exit check:
+a week of real questions), M2
 hosted on a VPS, M3 a web page with a login to operate from a phone (and proposals as PRs), M4
 agents defined by the deployment, M5 onboarding.
 Postponed: the GitHub dev agent and the UI redesign. Last: a customer-facing agent. The details

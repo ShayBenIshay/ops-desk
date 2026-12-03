@@ -1,8 +1,10 @@
 import json
+import shutil
 from decimal import Decimal
 
 import pytest
 
+from opsdesk.adapters.yaml_kb import YamlKb
 from opsdesk.tools.builtin import build_tools
 from opsdesk.tools.registry import ToolRegistry
 
@@ -247,6 +249,120 @@ def test_hours_are_strings_in_serialised_output(registry):
     r = run(registry, "hours_summary", owner="brightside-bakery", month="2026-11")
     parsed = json.loads(r.to_content())["data"]
     assert all(isinstance(parsed[k], str) for k in HOUR_FIGURES)
+    assert all(isinstance(v, str) for v in parsed["retainer"].values())
+
+
+# --- retainer hours left, inside hours_summary ---------------------------------------------------
+
+RETAINER_FIGURES = ("included_hours", "covered_hours", "hours_left", "over_allowance_hours")
+
+
+def retainer_figures(data) -> dict[str, Decimal]:
+    return {k: Decimal(str(data["retainer"][k])) for k in RETAINER_FIGURES}
+
+
+def test_a_retainer_client_gets_its_hours_left(registry):
+    r = run(registry, "hours_summary", owner="northwind-fitness", month="2026-11")
+    assert r.ok and r.data["warnings"] == []
+    assert r.data["retainer"]["engagement_id"] == "northwind-fitness-retainer"  # not the project
+    assert retainer_figures(r.data) == {
+        "included_hours": Decimal("4"),
+        "covered_hours": Decimal("2.5"),
+        "hours_left": Decimal("1.5"),
+        "over_allowance_hours": Decimal("0"),
+    }
+    assert "hours_left" in r.data["note"]
+
+
+def test_an_allowance_used_exactly_leaves_nothing_and_warns_nothing(registry):
+    r = run(registry, "hours_summary", owner="brightside-bakery", month="2026-11")
+    figures = retainer_figures(r.data)
+    assert (figures["hours_left"], figures["over_allowance_hours"]) == (0, 0)
+    assert r.data["warnings"] == []
+
+
+@pytest.mark.parametrize(
+    ("owner", "fragment"),
+    [
+        ("lakeside-yoga", "no active retainer with included hours"),  # retainer, no allowance
+        ("oak-and-ivy-studio", "no active retainer with included hours"),  # hourly
+        ("acme-internal", "the business itself"),
+    ],
+)
+def test_no_allowance_is_said_not_guessed(registry, owner, fragment):
+    r = run(registry, "hours_summary", owner=owner, month="2026-11")
+    assert r.ok and r.data["retainer"] is None and fragment in r.data["retainer_note"]
+    assert r.data["warnings"] == []
+
+
+@pytest.fixture()
+def scratch(kb, tmp_path):
+    """A copy of the Acme data to change, and a function running hours_summary on it."""
+    data = tmp_path / "data"
+    shutil.copytree(kb.root, data)
+
+    def ask(owner, month="2026-11"):
+        reg = ToolRegistry()
+        for tool in build_tools(YamlKb(data, kb.self_slug, "acme-internal.md")):
+            reg.register(tool)
+        return run(reg, "hours_summary", owner=owner, month=month)
+
+    return data, ask
+
+
+def add_hours(data, line):
+    path = data / "hours.yaml"
+    path.write_text(path.read_text(encoding="utf-8") + line + "\n", encoding="utf-8")
+
+
+def test_going_over_the_allowance_is_a_warning_with_the_excess(scratch):
+    data, ask = scratch
+    add_hours(
+        data,
+        "- {client_ref: brightside-bakery, date: 2026-11-26, hours: 1, covered_by_retainer: true}",
+    )
+    r = ask("brightside-bakery")
+    assert r.ok and retainer_figures(r.data)["over_allowance_hours"] == Decimal("1")
+    [warning] = r.data["warnings"]
+    assert "exceed" in warning and "billed on top or marked not charged" in warning
+
+
+def test_covered_hours_with_no_allowance_are_flagged(scratch):
+    data, ask = scratch
+    add_hours(
+        data,
+        "- {client_ref: oak-and-ivy-studio, date: 2026-11-26, hours: 1, covered_by_retainer: true}",
+    )
+    r = ask("oak-and-ivy-studio")
+    assert r.ok and r.data["retainer"] is None
+    [warning] = r.data["warnings"]
+    assert "covered_by_retainer" in warning and "no active retainer" in warning
+
+
+def test_two_qualifying_retainers_are_named_and_the_hours_still_answer(scratch):
+    data, ask = scratch
+    path = data / "engagements.yaml"
+    path.write_text(
+        path.read_text(encoding="utf-8")
+        + "\n- {id: northwind-fitness-retainer-2, client_ref: northwind-fitness, "
+        "offer_ref: bespoke, cadence: retainer, included_hours: 2, status: active}\n",
+        encoding="utf-8",
+    )
+    r = ask("northwind-fitness")
+    assert r.ok and r.data["retainer"] is None
+    assert Decimal(str(r.data["covered_hours"])) == Decimal("2.5")  # the hours figures stand
+    [warning] = r.data["warnings"]
+    assert "northwind-fitness-retainer" in warning and "northwind-fitness-retainer-2" in warning
+
+
+def test_an_unreadable_engagements_file_does_not_take_the_hours_down(scratch):
+    data, ask = scratch
+    (data / "engagements.yaml").write_text("- {id: x, cadence: nope}\n", encoding="utf-8")
+    r = ask("northwind-fitness")
+    assert r.ok and r.data["retainer"] is None
+    assert Decimal(str(r.data["covered_hours"])) == Decimal("2.5")
+    [warning] = r.data["warnings"]
+    assert "engagements.yaml" in warning
 
 
 def test_no_money_is_ever_a_float_in_serialised_output(registry):

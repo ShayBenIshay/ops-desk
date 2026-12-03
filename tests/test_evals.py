@@ -363,6 +363,10 @@ def test_the_shipped_cases_can_fail_so_they_are_not_vacuous(desk_config):
         "hours-worked-vs-billed": lambda c: setattr(
             c.script["desk"][1], "text", "Oak and Ivy Studio: 4 hours in November 2026, all billed."
         ),
+        # the allowance is reported as untouched, ignoring the hours the retainer covered
+        "retainer-hours-left": lambda c: setattr(
+            c.script["desk"][1], "text", "Northwind Fitness has 4 retainer hours left in November."
+        ),
     }
     for case_id, wreck in breaks.items():
         case = by_id[case_id].model_copy(deep=True)

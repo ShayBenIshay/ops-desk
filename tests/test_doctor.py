@@ -229,7 +229,7 @@ def test_a_field_the_engine_does_not_model_is_named_with_its_count(desk, tmp_pat
     text, ok = report(config)
     assert ok  # a warning asks for a look; it is not a problem
     assert (
-        "WARNING: hours.yaml: 1 field the engine does not model: overtime (2 of 13 entries)" in text
+        "WARNING: hours.yaml: 1 field the engine does not model: overtime (2 of 15 entries)" in text
     )
     assert "unmodeled fields: none in 7 sources" in text
     assert text.splitlines()[-1] == "result: OK, 1 warning"
@@ -295,7 +295,7 @@ def test_a_known_unmodeled_field_is_listed_not_warned(desk):
     append(data / "hours.yaml", OVERTIME * 2)
     known = DoctorConfig(known_unmodeled={"hours": ["overtime"]})
     text, ok = report(config.model_copy(update={"doctor": known}))
-    assert ok and "known unmodeled: hours.yaml: overtime (2 of 13 entries)" in text
+    assert ok and "known unmodeled: hours.yaml: overtime (2 of 15 entries)" in text
     assert "WARNING" not in text and text.splitlines()[-1] == "result: OK"
 
 

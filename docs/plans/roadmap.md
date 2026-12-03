@@ -1,7 +1,8 @@
 # Roadmap
 
-Status: agreed 2026-12-03. Built so far: the M1 hours flags, the desk preset and the
-unknown-field warning. A design is presented before coding each milestone, as usual.
+Status: agreed 2026-12-03. Built so far: M1's hours flags, retainer hours left, the desk preset
+and the unknown-field warning; M1's exit check is next. A design is presented before coding each
+milestone, as usual.
 
 ## What ops-desk is
 
@@ -39,9 +40,9 @@ Goal: the desk gives answers on a real Business KB that match the KB's own total
   are now on `HoursLog` (`domain/models.py`); `hours_summary` and `HoursSummary` (`domain/calc.py`)
   and the `hours_summary` tool (`tools/builtin.py`) report hours to bill, covered and unbilled
   separately, plus billable and total. Acme hours data, tests and eval cases cover both.
-- **Retainer hours left** (follow-up to the hours flags). How many of a retainer's
-  `included_hours` a month has used and has left, with a warning when covered hours pass the
-  allowance. Needs a join with the retainer engagement; design first.
+- **Retainer hours left (built).** How many of a retainer's `included_hours` a month has used and
+  has left, with a warning when covered hours pass the allowance. Part of `hours_summary`: the
+  owner's one active or paused retainer with included hours, never a guess between several.
 - **Unknown-field warning (built).** `Record` keeps `extra="ignore"`, so `doctor` reports the
   fields a file carries that the engine does not model (file and key name only, never values).
   That is how the drift above would have been caught. Fields reviewed and safe to ignore are

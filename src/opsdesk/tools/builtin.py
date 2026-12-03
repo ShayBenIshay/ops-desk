@@ -14,7 +14,14 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from opsdesk.adapters.base import DataError, DataSource
-from opsdesk.domain.calc import BalanceNotDefined, compute_balance, hours_summary
+from opsdesk.domain.calc import (
+    AmbiguousRetainer,
+    BalanceNotDefined,
+    compute_balance,
+    hours_summary,
+    retainer_allowance,
+    retainer_with_allowance,
+)
 from opsdesk.domain.dates import PartialDate
 from opsdesk.domain.models import Engagement, Payment, Reminder, Task
 from opsdesk.domain.money import CurrencyMismatch
@@ -301,10 +308,39 @@ def build_tools(kb: DataSource) -> list[Tool]:
             "warnings": warnings,
         }
 
+    def _retainer(owner: Any, s: Any) -> tuple[dict[str, Any] | None, str | None, list[str]]:
+        """The owner's retainer allowance for the month, a note when there is none, warnings.
+        Never raises: a problem here leaves the hours figures standing."""
+        if not isinstance(owner, ClientOwner):
+            return None, "the business itself has no retainer, so there is no allowance", []
+        try:
+            engagement = retainer_with_allowance(kb.engagements(client=owner))
+        except (AmbiguousRetainer, DataError) as exc:
+            return None, None, [f"{exc}; the retainer allowance is not computed."]
+        if engagement is None:
+            warnings = []
+            if s.covered_hours:
+                warnings.append(
+                    "Some hours are marked covered_by_retainer but this owner has no active "
+                    "retainer with included hours; tell the user the hours record needs checking."
+                )
+            note = "no active retainer with included hours for this owner, so there is no allowance"
+            return None, note, warnings
+        a = retainer_allowance(engagement, s)
+        warnings = []
+        if a.over_allowance_hours:
+            warnings.append(
+                f"Covered hours exceed the retainer's included hours by {a.over_allowance_hours}. "
+                "The extra should be billed on top or marked not charged; tell the user the hours "
+                "record needs checking."
+            )
+        return a.model_dump(), None, warnings
+
     @_translate_domain_errors
     def hours_summary_tool(args: HoursArgs) -> dict[str, Any]:
         owner = _owner(kb, args.owner)
         s = hours_summary(kb.hours(owner=owner), args.month)
+        retainer, retainer_note, warnings = _retainer(owner, s)
         return {
             "owner": args.owner,
             "month": s.month,
@@ -316,12 +352,17 @@ def build_tools(kb: DataSource) -> list[Tool]:
             "entries": s.entry_count,
             "carried_out_hours": s.carried_out_hours,
             "carried_in_hours": s.carried_in_hours,
+            "retainer": retainer,
+            **({"retainer_note": retainer_note} if retainer_note else {}),
+            "warnings": warnings,
             "note": "to_bill = billable hours charged at the hourly rate; covered = billable hours "
             "counted against a retainer's included hours, paid by the retainer fee and not billed "
             "on top; unbilled = worked but not charged. billable = to_bill + covered; total = "
             "billable + unbilled. carried_out = worked this month but billed in a later month; "
             "carried_in = worked earlier but billed this month. Every figure already reflects "
-            "both.",
+            "both. retainer = the owner's one active retainer with included hours: hours_left = "
+            "included minus covered (never below 0), over_allowance_hours = covered beyond the "
+            "included hours.",
         }
 
     return [
@@ -395,8 +436,10 @@ def build_tools(kb: DataSource) -> list[Tool]:
             "billing-month overrides), split by how they are charged. to_bill_hours answers 'how "
             "many hours do we bill'; billable_hours answers 'how many billable hours'; "
             "total_hours answers 'how many hours were worked'. Covered hours are paid by the "
-            "retainer fee, not billed on top. Use this for any 'how many hours' question; never "
-            "add hours yourself.",
+            "retainer fee, not billed on top. For a client with a retainer, `retainer` gives its "
+            "included hours, hours_left and over_allowance_hours for the month. Use this for any "
+            "'how many hours' or 'retainer hours left' question; never add or subtract hours "
+            "yourself.",
             HoursArgs,
             "read",
             hours_summary_tool,
