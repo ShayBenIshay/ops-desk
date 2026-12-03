@@ -281,11 +281,21 @@ the synthetic traces.
   CLI prints as one `error:` line. `doctor` prints the preset's file name. The Acme desk config
   extends `presets/business-kb-desk.yaml`; a real-data config in `private/` does the same and
   then holds only its paths, the self entity and the time zone.
+- **Unmodeled fields in `doctor`**: `YamlKb.unmodeled_fields()` reads each source's parsed
+  top-level keys (list entries; client and profile frontmatter) and compares them with what the
+  loader models (the model's fields plus the raw `client_ref` / `owner`, minus `slug` / `body`).
+  `doctor` names a key only if it is shaped like a field (`config.FIELD_NAME`) and counts any
+  other ("check the file's indentation"): this is the one place it names keys the engine does not
+  define, and it never scans text. Fields reviewed and safe to ignore go in the deployment's
+  `doctor: known_unmodeled: {<source>: [...]}` (refused in a preset: real names can name other
+  tools) and are listed, not warned; a listed field the engine now models is a "remove it"
+  warning. Warnings never fail the exit code (`result: OK, N warnings`). Top-level keys only:
+  keys inside `log:` entries or amounts are not checked.
 
 ### Planned, not built
 
 The order of work is `docs/plans/roadmap.md` (agreed 2026-12-03): M1 correct on a real Business KB
-(hours flags built; next the unknown-field warning in `doctor`, then retainer hours left), M2
+(hours flags, preset and unknown-field warning built; next retainer hours left), M2
 hosted on a VPS, M3 a web page with a login to operate from a phone (and proposals as PRs), M4
 agents defined by the deployment, M5 onboarding.
 Postponed: the GitHub dev agent and the UI redesign. Last: a customer-facing agent. The details

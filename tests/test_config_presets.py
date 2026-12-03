@@ -72,6 +72,7 @@ def test_a_key_the_config_sets_replaces_the_preset_key_whole(tmp_path):
         ("self_entity: {slug: x, profile: x.md}", "self_entity"),
         ("alerts: {state_file: sent.json}", "state_file"),
         ("extends: other.yaml", "cannot extend"),
+        ("doctor: {known_unmodeled: {}}", "doctor"),  # real field names stay private
     ],
 )
 def test_a_preset_holds_only_the_shared_setup(tmp_path, line, fragment):

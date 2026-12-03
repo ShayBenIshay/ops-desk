@@ -1,11 +1,14 @@
 import hashlib
 import shutil
+import textwrap
 from pathlib import Path
 
 import pytest
 import yaml
+from pydantic import ValidationError
 
 from opsdesk import cli
+from opsdesk.config import DoctorConfig
 from opsdesk.doctor import run_doctor
 from opsdesk.policy import Policy
 
@@ -130,18 +133,16 @@ def test_text_inside_multi_line_notes_is_never_listed_as_a_field(desk):
         encoding="utf-8",
     )
     out, _ = report(config)
-    for leak in (
-        "Steps",
-        "SECRETSTEP",
-        "PLAN",
-        "SECRETPLAN",
-        "SECRETURL",
-        "https",
-        "zzsecretfield",
-    ):
+    for leak in ("Steps", "SECRETSTEP", "PLAN", "SECRETPLAN", "SECRETURL", "https"):
         assert leak not in out
     assert "fields seen: client_ref, id, notes, status, title" in out
-    assert "1 other field name(s) not shown" in out
+    assert "1 other field name(s) not shown" in out  # the layout scan never names an unknown key
+    # A real top-level key the engine does not model is named, on purpose, in exactly one line:
+    # the unmodeled-field warning, which reads parsed keys and never scans note text.
+    named = [line for line in out.splitlines() if "zzsecretfield" in line]
+    assert named == [
+        "WARNING: tasks.yaml: 1 field the engine does not model: zzsecretfield (1 of 1 entries)"
+    ]
 
 
 def test_a_proposals_folder_inside_the_data_folder_is_a_problem(desk):
@@ -203,3 +204,123 @@ def test_cli_prints_the_report_and_sets_the_exit_code(desk, tmp_path, capsys):
     assert "tasks.yaml" in capsys.readouterr().out
     (data / "payments.yaml").write_text("not: a list\n", encoding="utf-8")
     assert cli.main(["doctor", "--config", str(cfg)]) == 1
+
+
+# --- fields the data carries that the engine does not model ---------------------------------------
+
+
+def append(path: Path, text: str) -> None:
+    path.write_text(path.read_text(encoding="utf-8") + textwrap.dedent(text), encoding="utf-8")
+
+
+OVERTIME = "- {client_ref: juniper-cafe, date: 2026-11-03, hours: 1, overtime: true, note: x}\n"
+
+
+def test_the_acme_data_has_no_unmodeled_fields(desk):
+    config, _ = desk
+    text, ok = report(config)
+    assert ok and "unmodeled fields: none in 8 sources" in text
+    assert "WARNING" not in text and text.splitlines()[-1] == "result: OK"
+
+
+def test_a_field_the_engine_does_not_model_is_named_with_its_count(desk, tmp_path, capsys):
+    config, data = desk
+    append(data / "hours.yaml", OVERTIME * 2)
+    text, ok = report(config)
+    assert ok  # a warning asks for a look; it is not a problem
+    assert (
+        "WARNING: hours.yaml: 1 field the engine does not model: overtime (2 of 13 entries)" in text
+    )
+    assert "unmodeled fields: none in 7 sources" in text
+    assert text.splitlines()[-1] == "result: OK, 1 warning"
+    cfg = tmp_path / "ops-desk.config.yaml"
+    cfg.write_text(
+        f"data_dir: {data.as_posix()}\nproposals_dir: proposals\n"
+        "self_entity: {slug: acme-internal, profile: acme-internal.md}\n",
+        encoding="utf-8",
+    )
+    assert cli.main(["doctor", "--config", str(cfg)]) == 0  # warnings never fail the exit code
+    assert "overtime" in capsys.readouterr().out
+
+
+def test_text_inside_a_note_is_never_read_as_a_field(desk):
+    config, data = desk
+    append(
+        data / "hours.yaml",
+        "- {client_ref: juniper-cafe, date: 2026-11-03, hours: 1, "
+        'note: "Moshe Cohen: owes money. secret_field: yes"}\n',
+    )
+    text, _ = report(config)
+    assert "Moshe" not in text and "secret_field" not in text and "owes" not in text
+    assert "unmodeled fields: none in 8 sources" in text
+
+
+def test_a_key_that_is_not_shaped_like_a_field_is_counted_never_named(desk):
+    # A broken indent can turn a line of note text into a key: it must not be printed.
+    config, data = desk
+    append(
+        data / "tasks.yaml",
+        """
+        - id: juniper-cafe-9
+          client_ref: juniper-cafe
+          title: Call back
+          status: open
+          Moshe Cohen owes: money
+          Lior: called
+        """,
+    )
+    text, ok = report(config)
+    assert ok and "Moshe" not in text and "Lior" not in text
+    assert (
+        "WARNING: tasks.yaml: 2 keys that do not look like field names (not shown); "
+        "check the file's indentation"
+    ) in text
+
+
+def test_an_unmodeled_client_field_is_counted_in_files(desk):
+    config, data = desk
+    path = data / "clients" / "harbor-legal.md"
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("---\n", "---\nrenewal_day: 5\n", 1),
+        encoding="utf-8",
+    )
+    text, _ = report(config)
+    assert (
+        "WARNING: clients/*.md: 1 field the engine does not model: renewal_day (1 of 7 files)"
+    ) in text
+
+
+def test_a_known_unmodeled_field_is_listed_not_warned(desk):
+    config, data = desk
+    append(data / "hours.yaml", OVERTIME * 2)
+    known = DoctorConfig(known_unmodeled={"hours": ["overtime"]})
+    text, ok = report(config.model_copy(update={"doctor": known}))
+    assert ok and "known unmodeled: hours.yaml: overtime (2 of 13 entries)" in text
+    assert "WARNING" not in text and text.splitlines()[-1] == "result: OK"
+
+
+def test_a_listed_field_the_engine_models_now_is_flagged_for_removal(desk):
+    config, _ = desk
+    known = DoctorConfig(known_unmodeled={"hours": ["billable"]})
+    text, ok = report(config.model_copy(update={"doctor": known}))
+    assert (
+        ok
+        and (
+            "WARNING: hours.yaml: listed in doctor.known_unmodeled but the engine models it now: "
+            "billable; remove it from the list"
+        )
+        in text
+    )
+
+
+@pytest.mark.parametrize(
+    ("doctor", "fragment"),
+    [
+        ({"known_unmodeled": {"invoices": ["a"]}}, "invoices"),  # not one of the sources
+        ({"known_unmodeled": {"hours": ["Two Words"]}}, "not lowercase field names"),
+        ({"known": {}}, "known"),  # a typo'd key is refused, not ignored
+    ],
+)
+def test_the_known_unmodeled_list_is_checked(doctor, fragment):
+    with pytest.raises(ValidationError, match=fragment):
+        DoctorConfig.model_validate(doctor)

@@ -4,7 +4,31 @@ import pytest
 
 from opsdesk.adapters.base import DataError
 from opsdesk.adapters.yaml_kb import YamlKb
+from opsdesk.config import DOCTOR_SOURCES
 from opsdesk.domain.ownership import ClientOwner, SelfOwner
+
+
+def test_unmodeled_fields_cover_every_source_and_the_acme_data_has_none(kb):
+    reports = kb.unmodeled_fields()
+    assert list(reports) == list(DOCTOR_SOURCES)
+    assert {name: r.unmodeled for name, r in reports.items() if r.unmodeled} == {}
+    assert (reports["hours"].records, reports["clients"].records) == (11, 7)
+    assert reports["self_profile"].records == 1
+    # the raw keys the loader renames count as modeled, and what it fills in itself does not
+    assert "client_ref" in reports["hours"].modeled and "owner" in reports["reminders"].modeled
+    assert "slug" not in reports["clients"].modeled and "body" not in reports["clients"].modeled
+
+
+def test_unmodeled_fields_skip_missing_and_unreadable_files(tmp_path):
+    (tmp_path / "hours.yaml").write_text(
+        "- {client_ref: c, date: 2026-11-01, hours: 1, extra_key: 1}\n"
+        "- {client_ref: c, date: 2026-11-02, hours: 1}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "tasks.yaml").write_text("- {broken: [\n", encoding="utf-8")
+    reports = YamlKb(tmp_path, "acme", "acme.md").unmodeled_fields()
+    assert list(reports) == ["hours"]  # the loaders report the unreadable and the missing
+    assert reports["hours"].unmodeled == {"extra_key": 1} and reports["hours"].records == 2
 
 
 def test_loads_every_entity_from_the_acme_data(kb):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import tzinfo
 from decimal import Decimal
 from pathlib import Path
@@ -50,6 +51,43 @@ class StageConfig(BaseModel):
     text: bool = True
 
 
+# The record sources doctor checks for unmodeled fields, by loader name. The adapter's own table
+# (YamlKb.unmodeled_fields) uses the same names; a test keeps the two in step.
+DOCTOR_SOURCES = (
+    "clients",
+    "self_profile",
+    "engagements",
+    "payments",
+    "tasks",
+    "hours",
+    "reminders",
+    "leads",
+)
+# What a field name looks like. doctor prints a key only if it matches; anything else is counted.
+FIELD_NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
+
+
+class DoctorConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Fields the data carries that the engine does not model, reviewed and safe to ignore, per
+    # source (DOCTOR_SOURCES). doctor lists them instead of warning, so a new one stands out.
+    # Deployment-only: real field names can name the owner's other tools, so never in a preset.
+    known_unmodeled: dict[str, list[str]] = {}
+
+    @field_validator("known_unmodeled")
+    @classmethod
+    def _check_known(cls, value: dict[str, list[str]]) -> dict[str, list[str]]:
+        unknown = sorted(set(value) - set(DOCTOR_SOURCES))
+        if unknown:
+            raise ValueError(f"unknown sources {unknown}; known: {list(DOCTOR_SOURCES)}")
+        for source, names in value.items():
+            bad = sum(1 for n in names if not FIELD_NAME.fullmatch(n))
+            if bad:
+                raise ValueError(f"{source}: {bad} name(s) that are not lowercase field names")
+        return value
+
+
 class AgentSettings(BaseModel):
     model: str = "claude-sonnet-5-5"
     effort: Effort = "medium"
@@ -78,6 +116,7 @@ class Config(BaseModel):
     policy: Policy | None = None
     # The preset file this config extends, resolved by load_config; None when it extends none.
     extends: Path | None = None
+    doctor: DoctorConfig = DoctorConfig()
 
     @field_validator("timezone")
     @classmethod

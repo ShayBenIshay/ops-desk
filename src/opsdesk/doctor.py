@@ -1,7 +1,9 @@
 """`opsdesk doctor`: a read-only health check of a deployment, safe to run on real data.
 
 It prints counts, file names, entry numbers and ids, never the contents of any record, and it
-writes and creates nothing. Loader errors already name the file, entry and field only.
+writes and creates nothing. Loader errors already name the file, entry and field only. The one
+place it names keys it does not know is the unmodeled-field warning: parsed top-level keys shaped
+like field names (config.FIELD_NAME), never text scanned from a file; other keys are counted.
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ import yaml
 from opsdesk.adapters.base import DataError
 from opsdesk.adapters.yaml_kb import YamlKb
 from opsdesk.app import build_registry, resolve_policy
-from opsdesk.config import Config
+from opsdesk.config import FIELD_NAME, Config
 from opsdesk.domain.models import Payment, Task
 from opsdesk.proposals import ProposalStore, proposal_statuses
 from opsdesk.tools.propose import PAYMENTS_FILE, TASKS_FILE
@@ -46,12 +48,64 @@ def run_doctor(config: Config) -> tuple[list[str], bool]:
 
     kb = YamlKb.from_config(config)
     _check_loaders(kb, say, problem)
+    warnings = _check_unmodeled(config, kb, say)
     _check_files(data, say)
     _check_policy(config, kb, say, problem)
     _check_proposals(config, say)
 
-    say("result: OK" if not problems else f"result: {problems} problem(s)")
-    return lines, problems == 0
+    noted = f", {warnings} warning{'s' if warnings != 1 else ''}" if warnings else ""
+    say(f"result: OK{noted}" if not problems else f"result: {problems} problem(s){noted}")
+    return lines, problems == 0  # warnings ask for a look; only problems fail
+
+
+def _check_unmodeled(config: Config, kb: YamlKb, say) -> int:
+    """Fields the data carries that the engine does not model, as WARNING lines; returns how many.
+
+    Only names shaped like a field (FIELD_NAME) are printed. Any other key, usually note text
+    that a broken indent turned into a key, is counted and never named.
+    """
+    known = config.doctor.known_unmodeled
+    warnings = 0
+    clean = 0
+
+    def warn(text: str) -> None:
+        nonlocal warnings
+        warnings += 1
+        say(f"WARNING: {text}")
+
+    for name, report in kb.unmodeled_fields().items():
+        listed = set(known.get(name, []))
+        named = {k: n for k, n in report.unmodeled.items() if FIELD_NAME.fullmatch(k)}
+        hidden = len(report.unmodeled) - len(named)
+
+        def counted(keys: list[str], r=report, n=named) -> str:
+            return ", ".join(f"{k} ({n[k]} of {r.records} {r.unit})" for k in keys)
+
+        acknowledged = sorted(k for k in named if k in listed)
+        new = sorted(k for k in named if k not in listed)
+        if acknowledged:
+            say(f"known unmodeled: {report.source}: {counted(acknowledged)}")
+        if new:
+            fields = "field" if len(new) == 1 else "fields"
+            warn(f"{report.source}: {len(new)} {fields} the engine does not model: {counted(new)}")
+        if hidden:
+            keys = (
+                "key that does not look like a field name"
+                if hidden == 1
+                else "keys that do not look like field names"
+            )
+            warn(f"{report.source}: {hidden} {keys} (not shown); check the file's indentation")
+        modeled_now = sorted(listed & report.modeled)
+        if modeled_now:
+            warn(
+                f"{report.source}: listed in doctor.known_unmodeled but the engine models it "
+                f"now: {', '.join(modeled_now)}; remove it from the list"
+            )
+        if not (acknowledged or new or hidden):
+            clean += 1
+    if clean:
+        say(f"unmodeled fields: none in {clean} source{'s' if clean != 1 else ''}")
+    return warnings
 
 
 def _check_loaders(kb: YamlKb, say, problem) -> None:

@@ -11,12 +11,14 @@ Files are re-read on every call, so edits made while a session is running are al
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
 
 import yaml
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from opsdesk.adapters.base import DataError
 from opsdesk.config import Config
@@ -34,6 +36,30 @@ from opsdesk.domain.ownership import ClientOwner, Owner, SelfOwner, owner_from_r
 
 T = TypeVar("T")
 _FRONTMATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?(.*)\Z", re.DOTALL)
+
+# Each list file, its model and the raw key the loader turns into `owner` / `client`. Keyed by the
+# names in config.DOCTOR_SOURCES; the loaders below read the same files with the same models.
+_LIST_FILES: dict[str, tuple[str, type[BaseModel], str]] = {
+    "engagements": ("engagements.yaml", Engagement, "client_ref"),
+    "payments": ("payments.yaml", Payment, "client_ref"),
+    "tasks": ("tasks.yaml", Task, "client_ref"),
+    "hours": ("hours.yaml", HoursLog, "client_ref"),
+    "reminders": ("reminders.yaml", Reminder, "owner"),
+    "leads": ("leads.yaml", Lead, "client_ref"),
+}
+_FILLED_BY_LOADER = {"slug", "body"}  # Markdown records: from the file name and the body
+
+
+@dataclass(frozen=True)
+class FieldReport:
+    """Top-level keys one source's records carry that the engine does not model. Key names only,
+    never a value: the caller decides which names are safe to print."""
+
+    source: str  # e.g. "hours.yaml" or "clients/*.md"
+    unit: str  # "entries" or "files"
+    records: int
+    modeled: frozenset[str]
+    unmodeled: dict[str, int]  # key -> how many records carry it
 
 
 class YamlKb:
@@ -174,6 +200,61 @@ class YamlKb:
     def leads(self, stage: str | None = None) -> list[Lead]:
         rows = self._rows("leads.yaml", Lead, self._client_only)
         return [lead for lead in rows if _match(lead.stage, stage)]
+
+    # --- schema drift -----------------------------------------------------------------------
+
+    def unmodeled_fields(self) -> dict[str, FieldReport]:
+        """Per source, the top-level keys its records carry that the engine does not model.
+
+        Keys come from the parsed YAML only, never from scanning text, so words inside a note
+        cannot turn up here. A missing or unreadable source is left out: the loaders report it.
+        """
+        out: dict[str, FieldReport] = {}
+        folder = self.root / "clients"
+        clients = sorted(folder.glob("*.md")) if folder.exists() else []
+        metas = [m for m in (_frontmatter_keys(p) for p in clients) if m is not None]
+        if metas:
+            out["clients"] = _report("clients/*.md", "files", metas, _markdown_fields(Client))
+        profile = _frontmatter_keys(self.root / self._self_profile_file)
+        if profile is not None:
+            out["self_profile"] = _report(
+                self._self_profile_file, "files", [profile], _markdown_fields(SelfProfile)
+            )
+        for name, (filename, model, ref) in _LIST_FILES.items():
+            rows = _list_keys(self.root / filename)
+            if rows is not None:
+                modeled = (set(model.model_fields) - {"owner", "client"}) | {ref}
+                out[name] = _report(filename, "entries", rows, modeled)
+        return out
+
+
+def _markdown_fields(model: type[BaseModel]) -> set[str]:
+    return set(model.model_fields) - _FILLED_BY_LOADER
+
+
+def _report(source: str, unit: str, rows: list[set[str]], modeled: set[str]) -> FieldReport:
+    counts = Counter(key for keys in rows for key in keys - modeled)
+    return FieldReport(source, unit, len(rows), frozenset(modeled), dict(counts))
+
+
+def _list_keys(path: Path) -> list[set[str]] | None:
+    """The key set of each mapping entry in a list file; None if missing or unreadable."""
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return None
+    if not isinstance(data, list):
+        return None
+    return [{str(k) for k in row} for row in data if isinstance(row, dict)]
+
+
+def _frontmatter_keys(path: Path) -> set[str] | None:
+    try:
+        match = _FRONTMATTER.match(path.read_text(encoding="utf-8"))
+        meta = yaml.safe_load(match[1]) if match else None
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return None
+    return {str(k) for k in meta} if isinstance(meta, dict) else None
 
 
 def _describe(exc: ValidationError) -> str:

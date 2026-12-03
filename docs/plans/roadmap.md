@@ -1,7 +1,7 @@
 # Roadmap
 
-Status: agreed 2026-12-03. Built so far: the M1 hours flags and the desk preset. A design is
-presented before coding each milestone, as usual.
+Status: agreed 2026-12-03. Built so far: the M1 hours flags, the desk preset and the
+unknown-field warning. A design is presented before coding each milestone, as usual.
 
 ## What ops-desk is
 
@@ -42,9 +42,10 @@ Goal: the desk gives answers on a real Business KB that match the KB's own total
 - **Retainer hours left** (follow-up to the hours flags). How many of a retainer's
   `included_hours` a month has used and has left, with a warning when covered hours pass the
   allowance. Needs a join with the retainer engagement; design first.
-- **Unknown-field warning.** `Record` keeps `extra="ignore"`, so `doctor` reports the fields a file
-  carries that the engine does not model (file and key name only, never values). That is how the
-  drift above would have been caught.
+- **Unknown-field warning (built).** `Record` keeps `extra="ignore"`, so `doctor` reports the
+  fields a file carries that the engine does not model (file and key name only, never values).
+  That is how the drift above would have been caught. Fields reviewed and safe to ignore are
+  listed in the deployment's own config (`doctor: known_unmodeled:`), so only a new one warns.
 - The deployment's own config uses the desk setup (`agents:` plus policy entries for desk, finance
   and planner). Built: the setup is a shared preset (`presets/business-kb-desk.yaml`) that a
   config pulls in with one `extends:` line, so a deployment's private config holds only its paths,
