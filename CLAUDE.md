@@ -51,7 +51,7 @@ fully synthetic deployment. What comes next, in order: `docs/plans/roadmap.md`.
 - Health check (read-only, counts and ids only, safe on real data): `uv run opsdesk doctor --config <config>`
 - Evals (synthetic configs only; refuses anything under `private/`):
   `uv run opsdesk eval --config examples/acme-agency/ops-desk.desk.config.yaml` runs the scripted
-  cases (free). Add `--live` for the real-model cases (about $0.21 for all 20, capped by
+  cases (free). Add `--live` for the real-model cases (12 of the 24, about 2 cents each, capped by
   `--max-cost-usd`, default 0.50), `--case <id>` to pick cases, `--show-answers` to print the
   answer of each failed case. Live: `uv run --env-file .env opsdesk eval ... --live`.
   `--step-delay-ms N` waits N ms in every scripted model call, so a free run can be watched on
@@ -262,11 +262,23 @@ the synthetic traces.
   (`--days`, default 7) as one message, so check with `--dry-run` first. Traces recorded with
   `args: full` show their question text and arguments on the dashboard.
 
+### M1 as built so far
+
+- **Hours flags**: `HoursLog.billable` (default true) and `covered_by_retainer` (default false).
+  A covered hour must be billable and belong to a client; an entry that breaks either rule stops
+  the file from loading, naming the entry and the field (it could only be counted by guessing).
+  `hours_summary` counts each entry in the month it bills in and in exactly one of `to_bill`,
+  `covered` or `unbilled`, and also returns `billable` (to_bill + covered) and `total`, so no common
+  question needs the model to add. The old `billed_hours` (which meant every hour) is gone. Acme:
+  Brightside and Oak & Ivy in November, `acme-internal` not charged; eval pairs
+  `hours-to-bill-retainer` and `hours-worked-vs-billed`.
+
 ### Planned, not built
 
 The order of work is `docs/plans/roadmap.md` (agreed 2026-12-03): M1 correct on a real Business KB
-(hours flags, unknown-field warning in `doctor`), M2 hosted on a VPS, M3 a web page with a login to
-operate from a phone (and proposals as PRs), M4 agents defined by the deployment, M5 onboarding.
+(hours flags built; next the unknown-field warning in `doctor`, then retainer hours left), M2
+hosted on a VPS, M3 a web page with a login to operate from a phone (and proposals as PRs), M4
+agents defined by the deployment, M5 onboarding.
 Postponed: the GitHub dev agent and the UI redesign. Last: a customer-facing agent. The details
 behind M2 and M3 are in `vps-and-dev-agent.md` and `ui-and-stage.md`. Present a design before
 coding any milestone, as usual. Do not start one unprompted.

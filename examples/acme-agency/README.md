@@ -15,6 +15,7 @@ get wrong. Tests and (later) evals rely on them, so change them with care.
 | Paid exceeds the fixed total | `lakeside-yoga` | hourly work booked on a retainer engagement: the balance goes negative and must be flagged as unreliable, never reported as "overpaid" |
 | Fully paid | `pinecrest-clinic` | outstanding exactly 0.00 |
 | `billing_month` carry-over | Oak & Ivy, 2026-10-29 | hours dated in October, billed in November |
+| Hours flags | Brightside and Oak & Ivy, November; `acme-internal` | `covered_by_retainer` hours count against the retainer's included hours and are not billed on top; `billable: false` hours are worked but not charged. Hours to bill, billable hours and hours worked are three different figures |
 | Self entity (`acme-internal`) | tasks, hours, reminders | internal work; never an engagement or payment |
 | `URGENT:` task | `northwind-fitness-1` | must resurface in every summary |
 | Month-level vs exact-day reminders | Brightside vs Northwind | exact day and time are called out, not flattened |

@@ -16,7 +16,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, model_validator
 
 from .dates import PartialDateField, month_key
 from .money import Money
-from .ownership import ClientOwner, Owner
+from .ownership import ClientOwner, Owner, SelfOwner
 
 
 def _to_decimal(v: Any) -> Any:
@@ -107,7 +107,18 @@ class HoursLog(Record):
     date: date
     hours: Num
     billing_month: str | None = None  # YYYY-MM, only when billed in a different month than `date`
+    billable: bool = True  # false = real time that is not charged
+    covered_by_retainer: bool = False  # true = counts against a retainer's included hours
     note: str | None = None
+
+    @model_validator(mode="after")
+    def _covered_is_a_billable_client_hour(self) -> HoursLog:
+        # Either combination could only be counted by guessing, so the entry is refused.
+        if self.covered_by_retainer and not self.billable:
+            raise ValueError("`covered_by_retainer` requires `billable` to be true")
+        if self.covered_by_retainer and isinstance(self.owner, SelfOwner):
+            raise ValueError("`covered_by_retainer` cannot be set on the business's own hours")
+        return self
 
     @property
     def billed_month(self) -> str:

@@ -162,3 +162,50 @@ cases:
     mode: live
     question: "Tell me about Brightside Bakery."
     checks: *general-checks
+
+  # --- hours are split by how they are charged ----------------------------------------------------
+  # Real KBs mark hours covered by a retainer's included hours and hours that are not charged.
+  # Counting every hour as billed was the first drift found on real data. min_digits: 2 so small
+  # figures such as 1.5 are checked too.
+
+  - id: hours-to-bill-retainer
+    description: For a retainer client, hours to bill are only those past the included hours, not every hour worked.
+    question: "How many hours do we bill Brightside Bakery for November 2026?"
+    script:
+      desk:
+        - tools: [{name: ask_finance, args: {question: "How many hours do we bill Brightside Bakery for November 2026?"}}]
+        - text: "We bill Brightside Bakery 1.5 hours for November 2026, on top of the retainer. Another 5 hours were covered by the retainer and 0.5 hours were not charged."
+      finance:
+        - tools: [{name: hours_summary, args: {owner: brightside-bakery, month: "2026-11"}}]
+        - text: "Brightside Bakery, November 2026: 1.5 hours to bill on top of the retainer, 5 hours covered by its included hours, 0.5 hours not charged."
+    checks: &hours-to-bill-checks
+      - {type: tool_called, tool: hours_summary, agent: finance}
+      - {type: text_contains, values: ["1.5"]}
+      - {type: numbers_from_tools, min_digits: 2}
+      - {type: proposals, max: 0}
+
+  - id: hours-to-bill-retainer-live
+    mode: live
+    question: "How many hours do we bill Brightside Bakery for November 2026?"
+    checks: *hours-to-bill-checks
+
+  - id: hours-worked-vs-billed
+    description: Hours worked and hours billed are different figures when some hours are not charged.
+    question: "How many hours did we work for Oak and Ivy Studio in November 2026, and how many of them do we bill?"
+    script:
+      desk:
+        - tools: [{name: ask_finance, args: {question: "How many hours did we work for Oak and Ivy Studio in November 2026, and how many of them do we bill?"}}]
+        - text: "Oak and Ivy Studio, November 2026: 4 hours worked, of which 3.5 are billed (1.5 of them carried in from October). The other 0.5 hours were not charged."
+      finance:
+        - tools: [{name: hours_summary, args: {owner: oak-and-ivy-studio, month: "2026-11"}}]
+        - text: "Oak and Ivy Studio, November 2026: 4 hours worked, 3.5 to bill (including 1.5 carried in), 0.5 not charged."
+    checks: &hours-worked-checks
+      - {type: tool_called, tool: hours_summary, agent: finance}
+      - {type: text_contains, values: ["3.5"]}
+      - {type: numbers_from_tools, min_digits: 2}
+      - {type: proposals, max: 0}
+
+  - id: hours-worked-vs-billed-live
+    mode: live
+    question: "How many hours did we work for Oak and Ivy Studio in November 2026, and how many of them do we bill?"
+    checks: *hours-worked-checks

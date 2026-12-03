@@ -1,7 +1,7 @@
 # Roadmap
 
-Status: agreed 2026-12-03. Nothing below is built yet. A design is presented before coding each
-milestone, as usual.
+Status: agreed 2026-12-03. Built so far: the M1 hours flags. A design is presented before coding
+each milestone, as usual.
 
 ## What ops-desk is
 
@@ -33,12 +33,15 @@ Each milestone is useful on its own. They run in this order.
 Goal: the desk gives answers on a real Business KB that match the KB's own totals.
 
 - Docs and setup for macOS (the repo was first set up on Windows).
-- **Hours flags.** Real KBs mark hours that are not charged (`billable: false`, default true) and
-  hours that count against a retainer's included hours (`covered_by_retainer: true`, default false).
-  The engine ignores fields it does not model, so today it counts both as billed. Model both on
-  `HoursLog` (`domain/models.py`); `hours_summary` and `HoursSummary` (`domain/calc.py`) and the
-  `hours_summary` tool (`tools/builtin.py`) report billable, unbilled and covered hours separately.
-  Add both kinds to the Acme hours data, with tests and eval cases.
+- **Hours flags (built).** Real KBs mark hours that are not charged (`billable: false`, default
+  true) and hours that count against a retainer's included hours (`covered_by_retainer: true`,
+  default false). The engine ignored fields it did not model, so it counted both as billed. Both
+  are now on `HoursLog` (`domain/models.py`); `hours_summary` and `HoursSummary` (`domain/calc.py`)
+  and the `hours_summary` tool (`tools/builtin.py`) report hours to bill, covered and unbilled
+  separately, plus billable and total. Acme hours data, tests and eval cases cover both.
+- **Retainer hours left** (follow-up to the hours flags). How many of a retainer's
+  `included_hours` a month has used and has left, with a warning when covered hours pass the
+  allowance. Needs a join with the retainer engagement; design first.
 - **Unknown-field warning.** `Record` keeps `extra="ignore"`, so `doctor` reports the fields a file
   carries that the engine does not model (file and key name only, never values). That is how the
   drift above would have been caught.

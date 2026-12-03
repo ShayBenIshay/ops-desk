@@ -100,21 +100,34 @@ def compute_balance(e: Engagement, client_payments: Iterable[Payment]) -> Balanc
 
 class HoursSummary(BaseModel):
     month: str
-    billed_hours: Decimal
+    to_bill_hours: Decimal  # billable, not covered: billed at the hourly rate
+    covered_hours: Decimal  # billable, counted against a retainer's included hours
+    unbilled_hours: Decimal  # billable: false, worked but not charged
+    billable_hours: Decimal  # to_bill + covered
+    total_hours: Decimal  # every entry: the hours worked
     entry_count: int
     carried_out_hours: Decimal  # dated in `month` but billed in another month
     carried_in_hours: Decimal  # dated in another month but billed in `month`
 
 
 def hours_summary(logs: Iterable[HoursLog], month: str) -> HoursSummary:
-    """Hours to bill in ``month``, honoring ``billing_month`` overrides."""
-    billed = out = inn = Decimal(0)
+    """Hours in ``month``, split by how they are charged.
+
+    Every entry counts in the month it bills in (``billing_month``, else the month of its date) and
+    in exactly one of to_bill / covered / unbilled.
+    """
+    to_bill = covered = unbilled = out = inn = Decimal(0)
     count = 0
     for log in logs:
         dated_here = f"{log.date.year:04d}-{log.date.month:02d}" == month
         billed_here = log.billed_month == month
         if billed_here:
-            billed += log.hours
+            if not log.billable:
+                unbilled += log.hours
+            elif log.covered_by_retainer:
+                covered += log.hours
+            else:
+                to_bill += log.hours
             count += 1
             if not dated_here:
                 inn += log.hours
@@ -122,7 +135,11 @@ def hours_summary(logs: Iterable[HoursLog], month: str) -> HoursSummary:
             out += log.hours
     return HoursSummary(
         month=month,
-        billed_hours=billed,
+        to_bill_hours=to_bill,
+        covered_hours=covered,
+        unbilled_hours=unbilled,
+        billable_hours=to_bill + covered,
+        total_hours=to_bill + covered + unbilled,
         entry_count=count,
         carried_out_hours=out,
         carried_in_hours=inn,

@@ -308,13 +308,20 @@ def build_tools(kb: DataSource) -> list[Tool]:
         return {
             "owner": args.owner,
             "month": s.month,
-            "billed_hours": s.billed_hours,
+            "to_bill_hours": s.to_bill_hours,
+            "covered_hours": s.covered_hours,
+            "unbilled_hours": s.unbilled_hours,
+            "billable_hours": s.billable_hours,
+            "total_hours": s.total_hours,
             "entries": s.entry_count,
             "carried_out_hours": s.carried_out_hours,
             "carried_in_hours": s.carried_in_hours,
-            "note": "carried_out = worked this month but billed in a later month; "
-            "carried_in = worked earlier but billed this month. billed_hours already "
-            "reflects both.",
+            "note": "to_bill = billable hours charged at the hourly rate; covered = billable hours "
+            "counted against a retainer's included hours, paid by the retainer fee and not billed "
+            "on top; unbilled = worked but not charged. billable = to_bill + covered; total = "
+            "billable + unbilled. carried_out = worked this month but billed in a later month; "
+            "carried_in = worked earlier but billed this month. Every figure already reflects "
+            "both.",
         }
 
     return [
@@ -384,8 +391,12 @@ def build_tools(kb: DataSource) -> list[Tool]:
         ),
         Tool(
             "hours_summary",
-            "Hours to bill an owner in a given month, honoring billing-month overrides. Use this "
-            "for any 'how many hours' question; never add hours yourself.",
+            "An owner's hours in a given month (the month each entry is billed in, honoring "
+            "billing-month overrides), split by how they are charged. to_bill_hours answers 'how "
+            "many hours do we bill'; billable_hours answers 'how many billable hours'; "
+            "total_hours answers 'how many hours were worked'. Covered hours are paid by the "
+            "retainer fee, not billed on top. Use this for any 'how many hours' question; never "
+            "add hours yourself.",
             HoursArgs,
             "read",
             hours_summary_tool,

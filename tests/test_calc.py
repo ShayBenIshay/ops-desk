@@ -1,6 +1,8 @@
+from datetime import date
 from decimal import Decimal
 
 import pytest
+from pydantic import ValidationError
 
 from opsdesk.domain.calc import (
     BalanceNotDefined,
@@ -9,8 +11,9 @@ from opsdesk.domain.calc import (
     net_monthly,
     term_months,
 )
+from opsdesk.domain.models import HoursLog
 from opsdesk.domain.money import CurrencyMismatch, Money
-from opsdesk.domain.ownership import ClientOwner
+from opsdesk.domain.ownership import ClientOwner, SelfOwner
 
 
 def balance_for(kb, engagement_id):
@@ -90,8 +93,80 @@ def test_usd_payment_against_ils_price_refuses_to_guess(kb):
 def test_hours_honor_billing_month_overrides(kb):
     oak = kb.hours(owner=ClientOwner(slug="oak-and-ivy-studio"))
     october = hours_summary(oak, "2026-10")
-    assert october.billed_hours == Decimal("5.5")  # 2.5 + 3
+    assert october.to_bill_hours == Decimal("5.5")  # 2.5 + 3
     assert october.carried_out_hours == Decimal("1.5")  # dated 10-29, billed in November
     november = hours_summary(oak, "2026-11")
-    assert november.billed_hours == Decimal("3.5")  # 1.5 carried in + 2
+    assert november.to_bill_hours == Decimal("3.5")  # 1.5 carried in + 2
     assert november.carried_in_hours == Decimal("1.5")
+
+
+# --- hours flags: billable and covered_by_retainer ------------------------------------------------
+
+
+def entry(hours, day="2026-11-05", owner=None, **fields) -> HoursLog:
+    return HoursLog(
+        owner=owner or ClientOwner(slug="c"),
+        date=date.fromisoformat(day),
+        hours=Decimal(hours),
+        **fields,
+    )
+
+
+def test_an_hour_is_billable_and_not_covered_unless_marked():
+    e = entry("1")
+    assert e.billable is True and e.covered_by_retainer is False
+
+
+def test_each_hour_is_to_bill_covered_or_unbilled_and_the_totals_need_no_adding():
+    logs = [
+        entry("2"),
+        entry("3", covered_by_retainer=True),
+        entry("1.5", billable=False),
+        entry("0.5"),
+    ]
+    s = hours_summary(logs, "2026-11")
+    assert s.to_bill_hours == Decimal("2.5")  # billed at the hourly rate
+    assert s.covered_hours == Decimal("3")  # paid by the retainer fee
+    assert s.unbilled_hours == Decimal("1.5")  # worked, not charged
+    assert s.billable_hours == Decimal("5.5")  # to bill + covered
+    assert s.total_hours == Decimal("7")  # every entry
+    assert s.entry_count == 4
+
+
+def test_billing_month_moves_covered_and_unbilled_hours_too():
+    logs = [
+        entry("2", day="2026-10-30", billing_month="2026-11", covered_by_retainer=True),
+        entry("1", day="2026-10-31", billing_month="2026-11", billable=False),
+    ]
+    october = hours_summary(logs, "2026-10")
+    assert october.total_hours == 0 and october.carried_out_hours == Decimal("3")
+    november = hours_summary(logs, "2026-11")
+    assert (november.covered_hours, november.unbilled_hours) == (Decimal("2"), Decimal("1"))
+    assert november.to_bill_hours == 0 and november.carried_in_hours == Decimal("3")
+
+
+def test_a_covered_hour_must_be_billable():
+    with pytest.raises(ValidationError, match="covered_by_retainer"):
+        entry("1", billable=False, covered_by_retainer=True)
+
+
+def test_the_business_own_hours_are_never_covered_by_a_retainer():
+    with pytest.raises(ValidationError, match="covered_by_retainer"):
+        entry("1", owner=SelfOwner(), covered_by_retainer=True)
+
+
+def test_retainer_hours_on_the_acme_data(kb):
+    brightside = kb.hours(owner=ClientOwner(slug="brightside-bakery"))
+    s = hours_summary(brightside, "2026-11")
+    assert s.to_bill_hours == Decimal("1.5")  # past the 5 included hours, billed on top
+    assert s.covered_hours == Decimal("5")
+    assert s.unbilled_hours == Decimal("0.5")
+    assert (s.billable_hours, s.total_hours) == (Decimal("6.5"), Decimal("7"))
+
+
+def test_unbilled_hours_on_the_acme_data(kb):
+    oak = hours_summary(kb.hours(owner=ClientOwner(slug="oak-and-ivy-studio")), "2026-11")
+    assert (oak.to_bill_hours, oak.unbilled_hours) == (Decimal("3.5"), Decimal("0.5"))
+    assert oak.total_hours == Decimal("4")
+    internal = hours_summary(kb.hours(owner=SelfOwner()), "2026-10")
+    assert (internal.to_bill_hours, internal.unbilled_hours) == (0, Decimal("4"))

@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 
 import pytest
 
@@ -208,15 +209,44 @@ def test_compute_balance_unknown_engagement_lists_valid_ids(registry):
 
 def test_hours_summary_honors_billing_month(registry):
     october = run(registry, "hours_summary", owner="oak-and-ivy-studio", month="2026-10").data
-    assert str(october["billed_hours"]) == "5.5"
+    assert str(october["to_bill_hours"]) == "5.5"
     assert str(october["carried_out_hours"]) == "1.5"
     november = run(registry, "hours_summary", owner="oak-and-ivy-studio", month="2026-11").data
-    assert str(november["billed_hours"]) == "3.5"
+    assert str(november["to_bill_hours"]) == "3.5"
+
+
+HOUR_FIGURES = ("to_bill_hours", "covered_hours", "unbilled_hours", "billable_hours", "total_hours")
+
+
+def hour_figures(data) -> dict[str, Decimal]:
+    return {k: Decimal(str(data[k])) for k in HOUR_FIGURES}
+
+
+def test_hours_summary_splits_retainer_and_unbilled_hours(registry):
+    r = run(registry, "hours_summary", owner="brightside-bakery", month="2026-11")
+    assert r.ok
+    assert hour_figures(r.data) == {
+        "to_bill_hours": Decimal("1.5"),
+        "covered_hours": Decimal("5"),
+        "unbilled_hours": Decimal("0.5"),
+        "billable_hours": Decimal("6.5"),
+        "total_hours": Decimal("7"),
+    }
+    assert "billed_hours" not in r.data  # the old name meant every hour; it is gone
+    assert "covered" in r.data["note"] and "not billed on top" in r.data["note"]
 
 
 def test_hours_summary_for_the_self_entity(registry):
     r = run(registry, "hours_summary", owner="acme-internal", month="2026-10")
-    assert r.ok and str(r.data["billed_hours"]) == "4"
+    assert r.ok
+    figures = hour_figures(r.data)
+    assert figures["unbilled_hours"] == Decimal("4") and figures["to_bill_hours"] == 0
+
+
+def test_hours_are_strings_in_serialised_output(registry):
+    r = run(registry, "hours_summary", owner="brightside-bakery", month="2026-11")
+    parsed = json.loads(r.to_content())["data"]
+    assert all(isinstance(parsed[k], str) for k in HOUR_FIGURES)
 
 
 def test_no_money_is_ever_a_float_in_serialised_output(registry):

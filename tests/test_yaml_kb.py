@@ -12,7 +12,7 @@ def test_loads_every_entity_from_the_acme_data(kb):
     assert len(kb.engagements()) == 7
     assert len(kb.payments()) == 14
     assert len(kb.tasks()) == 16
-    assert len(kb.hours()) == 6
+    assert len(kb.hours()) == 11
     assert len(kb.leads()) == 1
     assert kb.self_profile().name == "Acme Agency (internal)"
 
@@ -110,4 +110,33 @@ def test_error_messages_name_the_field_but_never_echo_the_value(tmp_path):
 
 
 def test_hours_are_decimal(kb):
-    assert sum(h.hours for h in kb.hours()) == Decimal("15")
+    assert sum(h.hours for h in kb.hours()) == Decimal("22.5")
+
+
+def test_hours_flags_load_from_one_line_entries(kb):
+    hours = kb.hours()
+    assert sum(1 for h in hours if not h.billable) == 3
+    assert sum(1 for h in hours if h.covered_by_retainer) == 2
+    assert all(h.billable for h in hours if h.covered_by_retainer)
+
+
+@pytest.mark.parametrize(
+    ("ref", "flags", "field"),
+    [
+        ("c", "billable: false, covered_by_retainer: true", "covered_by_retainer"),
+        ("acme", "billable: false, covered_by_retainer: true", "covered_by_retainer"),
+        ("acme", "covered_by_retainer: true", "covered_by_retainer"),
+        ("c", "billable: null", "billable"),
+    ],
+)
+def test_hours_flags_that_cannot_be_counted_stop_the_file(tmp_path, ref, flags, field):
+    (tmp_path / "hours.yaml").write_text(
+        f"- {{client_ref: {ref}, date: 2026-11-01, hours: 1, note: SECRET-CLIENT-DATA}}\n"
+        f"- {{client_ref: {ref}, date: 2026-11-02, hours: 2, {flags}, note: SECRET-CLIENT-DATA}}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(DataError) as caught:
+        YamlKb(tmp_path, "acme", "acme.md").hours()
+    message = str(caught.value)
+    assert "hours.yaml entry 2" in message and field in message
+    assert "SECRET-CLIENT-DATA" not in message

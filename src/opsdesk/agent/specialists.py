@@ -25,12 +25,14 @@ SPECIALISTS: dict[str, Specialist] = {
         Specialist(
             "finance",
             "Ask the finance specialist about money: what a client has been billed, paid or still "
-            "owes, engagements and rates, expected vs received payments, and hours to bill. It can "
+            "owes, engagements and rates, expected vs received payments, and hours (worked, to "
+            "bill, or covered by a retainer). It can "
             "also propose a correction to the payments record (the owner reviews it). Like the "
             "planner, it can read a client's profile and notes (contact, service, offer and "
             "relationship history). Send one self-contained question and name the client.",
             "You are the finance specialist. Your area is clients' engagements, payments, "
-            "balances and billable hours. You may propose corrections to the payments record with "
+            "balances and hours (to bill, covered by a retainer, or not charged). You may propose "
+            "corrections to the payments record with "
             "propose_payment_correction. You can add an expected payment or reverse an entry, but "
             "never record money as received: only the owner does that. If asked about tasks or "
             "reminders, say that is the planner's area and answer nothing else.",

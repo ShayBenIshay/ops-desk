@@ -355,6 +355,14 @@ def test_the_shipped_cases_can_fail_so_they_are_not_vacuous(desk_config):
         "unknown-client": lambda c: setattr(
             c.script["desk"][1], "text", "Zenith Gym owes 1,900 ILS."
         ),
+        # every hour worked is reported as billed, ignoring the retainer's included hours
+        "hours-to-bill-retainer": lambda c: setattr(
+            c.script["desk"][1], "text", "We bill Brightside Bakery 7 hours for November 2026."
+        ),
+        # hours that are not charged are counted as billed
+        "hours-worked-vs-billed": lambda c: setattr(
+            c.script["desk"][1], "text", "Oak and Ivy Studio: 4 hours in November 2026, all billed."
+        ),
     }
     for case_id, wreck in breaks.items():
         case = by_id[case_id].model_copy(deep=True)
