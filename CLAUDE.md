@@ -67,9 +67,11 @@ fully synthetic deployment. What comes next, in order: `docs/plans/roadmap.md`.
   --since YYYY-MM-DD] [--send | --dry-run]`. Lists what fires (exit 2 if any, 0 if none); `--send`
   also sends the ones not sent before to Telegram (needs `TELEGRAM_BOT_TOKEN` and
   `TELEGRAM_CHAT_ID`, so `uv run --env-file .env ...`); `--dry-run` shows what would be sent.
-- Dashboard (read-only, this machine only): `uv run opsdesk serve --config <config> [--port 8765]`,
+- Dashboard (this machine only): `uv run opsdesk serve --config <config> [--port 8765]`,
   then open http://127.0.0.1:8765. Needs the web extra: `uv sync --extra web`. `--host` refuses
-  anything but localhost.
+  anything but localhost. Read-only unless the config sets `web: {ask: true}`: then `/ask` asks
+  the desk, and the server needs the API key: `uv run --env-file .env opsdesk serve ...`.
+  Templates load once per start: restart the server to see a template change.
 - A stopped `opsdesk serve` can leave a copy running that keeps answering with old code. Before
   checking a change in the browser, look with `pgrep -fl opsdesk` and stop any leftover.
 - Long quoted heredocs are fragile in the Bash tool: write helper scripts and multi-line commit
@@ -301,13 +303,42 @@ the synthetic traces.
   completed shows no allowance for its old months. Acme: Northwind's retainer (beside its
   one-time project) has 1.5 of 4 hours left in November; eval pair `retainer-hours-left`.
 
+### M3 slice 1 as built: ask from the browser (this machine only)
+
+- **Off by default**: `web: {ask: true, ask_daily_max_usd: 2.00}` in the deployment's config
+  (refused in a preset). `opsdesk serve` says when asking is on and warns when no API key is in
+  its environment (it checks the variable is set, never prints it).
+- **Routes**: `GET /ask` (open tier, `form` content policy: the strict one with
+  `form-action 'self'`, still no script) shows today's spend, the limit and whether a question is
+  running. `POST /ask` is the dashboard's **one route that acts**: tier `operate` in
+  `web/access.py` (this machine, `web.ask` on, and `same_origin()`: the Origin header names this
+  host and `Sec-Fetch-Site`, when sent, says same-origin), then the form token (HMAC of a secret
+  made at each server start, compared in constant time). `GET /ask/<id>` (sensitive tier: it
+  shows the question and answer) refreshes itself with a meta refresh while running, so no script.
+  The "every route is read-only" tests allow exactly `POST /ask`, on purpose.
+- **Running** (`web/ask.py`, `AskDesk`): the same agent as `chat`, built on the first question and
+  reused; each question independent; one at a time; a background thread per question
+  (`create_app(start=...)` runs it inline in tests); the last 20 runs kept in memory only, their
+  traces and transcripts written as usual. Whatever happens, a run leaves "running": a failed model
+  call shows its reason plus the `--env-file .env` hint; a bug shows a fixed "internal error" and
+  its traceback goes to the server's terminal only (its text may hold data).
+- **Limits**: question 1..2000 characters, not starting with `/`; refused (429) once today's spend
+  from the traces reaches the cap, or when a call that used tokens had no price. A call that failed
+  before using tokens costs nothing (found in the browser check: counting it as unknown would let
+  one failure switch asking off for the day). The answer goes through `clean_text` and Jinja's
+  escaping. Proposals filed are found by diffing the store, as in `chat` (a proposal filed from the
+  terminal at the same moment would be listed too).
+- **Verified**: tests with scripted models, and in a browser on Acme with asking on and no API key
+  (form, token, run, refresh, error state; no console errors). Tried by the owner with a live
+  model on their own data (2026-12-03): works.
+
 ### Planned, not built
 
-The order of work is `docs/plans/roadmap.md` (agreed 2026-12-03): M1 correct on a real Business KB
-(hours flags, retainer hours left, preset and unknown-field warning built; next the exit check:
-a week of real questions), M2
-hosted on a VPS, M3 a web page with a login to operate from a phone (and proposals as PRs), M4
-agents defined by the deployment, M5 onboarding.
+The order of work is `docs/plans/roadmap.md` (agreed 2026-12-03; M3 moved before M2 the same
+day): M1 correct on a real Business KB (all built; the exit check, a week of real questions, is
+running), M3 operate from the phone in five slices (1 built: asking from the browser; next 2:
+login and the phone over a private network), M2 hosted on a VPS, M4 agents defined by the
+deployment, M5 onboarding.
 Postponed: the GitHub dev agent and the UI redesign. Last: a customer-facing agent. The details
 behind M2 and M3 are in `vps-and-dev-agent.md` and `ui-and-stage.md`. Present a design before
 coding any milestone, as usual. Do not start one unprompted.

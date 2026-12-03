@@ -306,10 +306,20 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     except ImportError:
         print("error: the dashboard needs Flask: run `uv sync --extra web`", file=sys.stderr)
         return 1
-    app = create_app(load_config(config_path))
-    print(
-        f"dashboard on http://{args.host}:{args.port} (read-only, this machine only; Ctrl+C stops)"
+    config = load_config(config_path)
+    app = create_app(config)
+    mode = (
+        f"asking is on at /ask, daily limit ${config.web.ask_daily_max_usd:.2f}"
+        if config.web.ask
+        else "read-only"
     )
+    print(f"dashboard on http://{args.host}:{args.port} ({mode}, this machine only; Ctrl+C stops)")
+    if config.web.ask and not os.environ.get("ANTHROPIC_API_KEY"):  # set or not; never its value
+        print(
+            "warning: asking is on but no API key is in this environment; start the server with "
+            "`uv run --env-file .env opsdesk serve ...`",
+            file=sys.stderr,
+        )
     web.serve(app, args.host, args.port)
     return 0
 

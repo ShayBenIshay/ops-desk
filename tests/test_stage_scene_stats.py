@@ -137,7 +137,9 @@ def test_with_no_policy_in_the_config_the_roster_still_lists_the_agents(tmp_path
 def test_every_route_stays_get_only(deployment):
     app = create_app(deployment[1])
     for rule in app.url_map.iter_rules():
-        assert rule.methods <= {"GET", "HEAD", "OPTIONS"}, rule.rule
+        # POST /ask (asking the desk, M3) is the one route that acts; it has its own tests.
+        allowed = {"GET", "HEAD", "OPTIONS"} | ({"POST"} if rule.rule == "/ask" else set())
+        assert rule.methods <= allowed, rule.rule
 
 
 # --- E: the live responses ----------------------------------------------------------------------

@@ -1,8 +1,8 @@
 # Roadmap
 
 Status: agreed 2026-12-03. Built so far: M1's hours flags, retainer hours left, the desk preset
-and the unknown-field warning; M1's exit check is next. A design is presented before coding each
-milestone, as usual.
+and the unknown-field warning (M1's exit check is running), and M3 slice 1, asking from the
+browser. A design is presented before coding each milestone and each slice, as usual.
 
 ## What ops-desk is
 
@@ -27,7 +27,9 @@ first kind of deployment is a small service business described by a Business KB 
 
 ## Milestones
 
-Each milestone is useful on its own. They run in this order.
+Each milestone is useful on its own. They run in this order: M1, **M3, M2**, M4, M5. M3 moved
+before M2 on 2026-12-03: operating from a browser comes first, and the owner's own machine serves
+the phone over a private network until the server of M2 exists. The milestones keep their names.
 
 ### M1: correct on a real Business KB (local, macOS)
 
@@ -54,6 +56,32 @@ Goal: the desk gives answers on a real Business KB that match the KB's own total
 
 Exit: a week of real questions answered correctly, with costs visible on the dashboard.
 
+### M3: operate from the phone (a web page with a login)
+
+Goal: log in from a phone, ask the desk, watch the answer, and approve its proposals.
+
+Built in slices, each with its own design and go-ahead:
+
+1. **Ask from the browser, on this machine (built).** `/ask` in the dashboard: one question at a
+   time, the same agent as `opsdesk chat`, off unless the deployment sets `web: {ask: true}`, a
+   daily spend cap (`web.ask_daily_max_usd`, default $2.00) counted from the traces. The first
+   route that acts: the `operate` access tier (this machine, the switch on, same-origin), a form
+   token, and a content policy that lets only that form post back.
+2. **Login, then the phone.** Sessions and secure cookies, filling in the `sensitive` tier that
+   `web/access.py` was built for ("when a login exists, the sensitive tier is checked there and
+   nowhere else"); roles (owner: ask and see everything; viewer: read only) with cost caps per
+   role. The owner's machine becomes reachable from the phone over a private network (for example
+   Tailscale) with TLS, never a public port; a production WSGI server replaces Werkzeug there.
+3. **Proposals in the browser.** Read each proposal's diff and discard it. Still no "apply".
+4. **Proposals become pull requests** on the data repo (stage 4 of `vps-and-dev-agent.md`): a
+   separate GitHub App installed only there, `agent/<proposal-id>` branches pushed from the
+   publisher's own clone, statuses following the PR. Merging the PR is the apply.
+5. **Acknowledging alerts** (design in [`ui-and-stage.md`](ui-and-stage.md)).
+
+Minimal mobile pages only: this is not the UI redesign, which stays postponed.
+
+Exit: from a phone, log in, ask, get a proposal, merge its PR, and see the change arrive.
+
 ### M2: hosted, read-only (VPS)
 
 Goal: ops-desk runs on a server, not only on a laptop. This is stage 2 of
@@ -69,29 +97,6 @@ Goal: ops-desk runs on a server, not only on a laptop. This is stage 2 of
 
 Exit: `ask` and the dashboard work on the server against the clone, and a restore from backup has
 been tried.
-
-### M3: operate from the phone (a web page with a login)
-
-Goal: log in from a phone, ask the desk, watch the answer, and approve its proposals.
-
-- A production WSGI server behind a reverse proxy with TLS. The Werkzeug dev server stays for local
-  use only.
-- **Authentication**: a login with sessions and secure cookies. It fills in the `sensitive` access
-  tier that `web/access.py` was built for ("when a login exists, the sensitive tier is checked
-  there and nowhere else").
-- **Authorization**: roles (owner: ask and see everything; viewer: read only), checked only in
-  `web/access.py`, with cost caps per role.
-- **The first write routes** (POST, CSRF token, Origin and Host checks): "ask the desk" with a
-  per-request and a daily cap, and acknowledging alerts (design in
-  [`ui-and-stage.md`](ui-and-stage.md)).
-- **Minimal mobile pages**: ask, watch the answer live (the live stage's data), list proposals.
-  This is not the UI redesign, which stays postponed.
-- **Proposals become pull requests** on the data repo (stage 4 of `vps-and-dev-agent.md`): a
-  separate GitHub App installed only there, `agent/<proposal-id>` branches pushed from the
-  publisher's own clone, statuses following the PR. Merging the PR is the apply.
-- Open design question: the login only over the private network, or public HTTPS as well.
-
-Exit: from a phone, log in, ask, get a proposal, merge its PR, and see the change arrive.
 
 ### M4: the platform core (agents defined by the deployment)
 

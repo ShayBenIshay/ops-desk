@@ -1,4 +1,5 @@
-"""The dashboard app: read-only pages over the trace files. Start it with ``opsdesk serve``."""
+"""The dashboard app: pages over the trace files, read-only except asking the desk (``/ask``,
+off unless the deployment switches it on). Start it with ``opsdesk serve``."""
 
 from __future__ import annotations
 
@@ -9,17 +10,28 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from flask import Flask, abort, jsonify, render_template, request, send_from_directory
+from flask import (
+    Flask,
+    abort,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_from_directory,
+    url_for,
+)
 
 from opsdesk import notify
 from opsdesk.alerts import evaluate
 from opsdesk.config import Config
 from opsdesk.proposals import ProposalStore, proposal_statuses
+from opsdesk.render import money
 from opsdesk.timeutil import local_day, local_stamp, today_in, zone_name
 from opsdesk.tracing.sinks import read_events
 from opsdesk.tracing.stage_live import live_dir, read_say, transcripts_dir
 from opsdesk.tracing.view import resolve_trace_id
 from opsdesk.web import access
+from opsdesk.web.ask import AskDesk, in_thread, question_problem, spent_today
 from opsdesk.web.data import overview, proposal_rows, trace_detail, trace_rows
 from opsdesk.web.stage import build_scene, live_runs, live_update
 from opsdesk.web.stage_stats import roster_from_config
@@ -57,16 +69,41 @@ def _pretty(value: Any) -> str:
     return json.dumps(value, indent=1, ensure_ascii=False, default=str)
 
 
-def create_app(config: Config, *, today: Callable[[], date] | None = None) -> Flask:
-    """``today`` is for tests; by default it is the current day in the configured zone."""
+def _default_agent(config: Config) -> Any:
+    from opsdesk.app import build_agent, make_llm  # imported here: only asking needs the SDK
+
+    return build_agent(config, llm=None if config.agents else make_llm(config))
+
+
+def create_app(
+    config: Config,
+    *,
+    today: Callable[[], date] | None = None,
+    agent_factory: Callable[[], Any] | None = None,
+    start: Callable[[Callable[[], None]], None] | None = None,
+) -> Flask:
+    """``today``, ``agent_factory`` and ``start`` are for tests: by default the current day in
+    the configured zone, the deployment's own agent (built on the first question), and a
+    background thread per question."""
     tz = config.tz
     today = today or (lambda: today_in(tz))
     app = Flask(__name__, static_folder=None)
     app.jinja_env.filters.update(
-        ms=_ms, num=lambda n: f"{n or 0:,}", pretty=_pretty, local=lambda ts: local_stamp(ts, tz)
+        ms=_ms,
+        num=lambda n: f"{n or 0:,}",
+        pretty=_pretty,
+        local=lambda ts: local_stamp(ts, tz),
+        money=money,
     )
     app.jinja_env.globals["tz_name"] = zone_name(tz)
-    access.install(app, sensitive_enabled=lambda: config.stage.text)
+    access.install(
+        app,
+        sensitive_enabled=lambda: config.stage.text,
+        operate_enabled=lambda: config.web.ask,
+    )
+    desk = AskDesk(
+        agent_factory or (lambda: _default_agent(config)), config.proposals_dir, start or in_thread
+    )
 
     def proposals() -> tuple[list[dict[str, Any]], bool]:
         """Proposal metadata rows, and whether some proposal file could not be read."""
@@ -244,5 +281,57 @@ def create_app(config: Config, *, today: Callable[[], date] | None = None) -> Fl
         if mimetype is None:  # only script, data and image files; never html, svg or anything else
             abort(404)
         return send_from_directory(STAGE_ASSETS, filename, mimetype=mimetype)
+
+    # --- asking the desk (M3 slice 1): the one route that acts --------------------------------
+
+    def ask_status() -> dict[str, Any]:
+        spent, unknown = spent_today(read_events(config.trace.dir), today(), tz)
+        return {
+            "enabled": config.web.ask,
+            "spent": spent,
+            "unknown": unknown,
+            "cap": config.web.ask_daily_max_usd,
+            "running": desk.running(),
+            "token": desk.token,
+        }
+
+    @app.get("/ask")
+    @access.page(policy="form")
+    def ask_page():
+        return render_template("ask.html", **ask_status(), message=None, question="")
+
+    @app.post("/ask")
+    @access.page(tier="operate", policy="form")
+    def ask_submit():
+        if not desk.token_ok(request.form.get("csrf", "")):
+            abort(403)  # not sent by a page this server rendered
+        question = request.form.get("question", "")
+        status = ask_status()
+
+        def refuse(code: int, message: str):
+            return render_template("ask.html", **status, message=message, question=question), code
+
+        if problem := question_problem(question):
+            return refuse(400, problem)
+        if status["unknown"]:
+            return refuse(
+                429,
+                "a cost today could not be priced, so the daily limit cannot be enforced: "
+                "asking from the browser is off until tomorrow",
+            )
+        if status["spent"] >= status["cap"]:
+            return refuse(429, f"today's spend has reached the daily limit of ${status['cap']:.2f}")
+        run = desk.submit(question.strip())
+        if run is None:
+            return refuse(409, "a question is already running: wait for it to finish")
+        return redirect(url_for("ask_run", run_id=run.id), code=303)
+
+    @app.get("/ask/<run_id>")
+    @access.page(tier="sensitive")  # the question and the answer are record text
+    def ask_run(run_id: str):
+        run = desk.get(run_id)
+        if run is None:
+            abort(404)
+        return render_template("ask_run.html", run=run)
 
     return app

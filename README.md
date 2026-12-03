@@ -101,7 +101,7 @@ uv run opsdesk eval --config examples/acme-agency/ops-desk.desk.config.yaml
 | Safety | Policy gateway, risk tiers, proposals instead of writes, change rules, terminal-safe output |
 | Tracing | Spans for every model and tool call, with latency, tokens and cost; per-request and daily cost caps |
 | Alerts | Cost, latency, error and denial alerts; optional Telegram delivery |
-| Dashboard | Read-only, localhost-only Flask pages over traces and proposal metadata |
+| Dashboard | Localhost-only Flask pages over traces and proposal metadata; read-only unless you switch on asking the desk from the browser (one question at a time, daily cost cap) |
 | Stage | Replay or live view of a request as an animated scene, with an inspector and a recap card |
 | Evals | YAML cases with mechanical checks (no model-as-judge), scripted and live twins |
 | Chat | A prompt loop with `/list`, `/show`, `/discard`, `/trace`, `/cost` for reviewing proposals |

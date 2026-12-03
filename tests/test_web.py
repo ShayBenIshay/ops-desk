@@ -201,7 +201,9 @@ def test_a_page_with_no_access_tier_is_refused_by_default(tmp_deployment):
 def test_every_route_is_read_only(tmp_deployment):
     _, config = tmp_deployment
     for rule in create_app(config).url_map.iter_rules():
-        assert rule.methods <= {"GET", "HEAD", "OPTIONS"}, rule.rule
+        # POST /ask (asking the desk, M3) is the one route that acts; it has its own tests.
+        allowed = {"GET", "HEAD", "OPTIONS"} | ({"POST"} if rule.rule == "/ask" else set())
+        assert rule.methods <= allowed, rule.rule
 
 
 def test_viewing_never_changes_the_trace_files(tmp_deployment, client):

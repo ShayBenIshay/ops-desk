@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Ask - Ops Desk{% endblock %}
+{% block body %}
+<h1>Ask the desk</h1>
+{% if not enabled %}
+<p class="sub">Asking from the browser is off for this deployment. Switch it on with
+<code>web: {ask: true}</code> in the config, and start the server with the API key:
+<code>uv run --env-file .env opsdesk serve --config ...</code>. The terminal chat
+(<code>opsdesk chat</code>) works either way.</p>
+{% else %}
+<p class="sub">Each question stands alone, as in the terminal chat. Agents only file proposals: nothing
+here changes your data. One question at a time.</p>
+<dl class="summary">
+  <div><dt>Spent today</dt><dd>{{ spent | money }}{% if unknown %} (+ unknown){% endif %}</dd></div>
+  <div><dt>Daily limit</dt><dd>${{ '%.2f' % cap }}</dd></div>
+  <div><dt>Now</dt><dd>{% if running %}<a href="{{ url_for('ask_run', run_id=running.id) }}">a question is running</a>{% else %}ready{% endif %}</dd></div>
+</dl>
+{% if message %}<p class="notice bad">{{ message }}</p>{% endif %}
+<form class="ask" method="post" action="{{ url_for('ask_submit') }}">
+  <input type="hidden" name="csrf" value="{{ token }}">
+  <textarea name="question" maxlength="2000" required placeholder="For example: how many retainer hours does a client have left this month?">{{ question }}</textarea>
+  <button type="submit"{% if running %} disabled{% endif %}>Ask</button>
+</form>
+{% endif %}
+{% endblock %}

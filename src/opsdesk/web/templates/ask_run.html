@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block head %}{% if run.state == "running" %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% block title %}Question - Ops Desk{% endblock %}
+{% block body %}
+<h1>Question</h1>
+<p class="sub">
+  {% if run.state == "running" %}<span class="badge warn" data-state="running">running</span>
+  This page refreshes itself until the answer is in. <a href="{{ url_for('stage_live_page') }}">Watch it on the live stage</a>.
+  {% elif run.state == "done" %}<span class="badge ok" data-state="done">done</span>
+  {% elif run.state == "stopped" %}<span class="badge warn" data-state="stopped">stopped</span>
+  {% else %}<span class="badge bad" data-state="error">error</span>{% endif %}
+  {% if run.cost_usd is not none %} &middot; cost {{ run.cost_usd | money }}{% elif run.state in ("done", "stopped") %} &middot; cost unknown{% endif %}
+</p>
+<div class="answer">{{ run.question }}</div>
+
+{% if run.answer %}
+<h2>Answer</h2>
+<div class="answer">{{ run.answer }}</div>
+{% endif %}
+{% if run.detail %}<p class="notice {{ 'bad' if run.state == 'error' else 'warn' }}">{{ run.detail }}</p>{% endif %}
+
+{% if run.filed %}
+<h2>Proposals filed</h2>
+<p class="sub">Review each in the terminal; nothing is applied until you apply it.</p>
+<div class="scroll"><table>
+  <thead><tr><th>Proposal</th><th>File</th><th>Tool</th><th>Review with</th></tr></thead>
+  <tbody>
+  {% for p in run.filed %}
+  <tr><td class="mono">{{ p.id }}</td><td class="mono">{{ p.file }}</td><td class="mono">{{ p.tool }}</td>
+      <td class="mono">opsdesk proposals show {{ p.id }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+
+<p class="sub" style="margin-top:20px">
+  {% if run.trace_id %}<a href="{{ url_for('stage_page', prefix=run.trace_id) }}">Replay on the stage</a> &middot;
+  <a href="{{ url_for('trace', prefix=run.trace_id) }}">Trace</a> &middot; {% endif %}
+  <a href="{{ url_for('ask_page') }}">Ask another question</a>
+</p>
+{% endblock %}

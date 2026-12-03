@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from opsdesk.agent.llm import Effort
 from opsdesk.agent.specialists import DESK, SPECIALISTS
@@ -88,6 +88,17 @@ class DoctorConfig(BaseModel):
         return value
 
 
+class WebConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Ask the desk from the dashboard (POST /ask). Off by default: it spends money and it is the
+    # dashboard's one route that acts. It needs the API key in the server's environment.
+    ask: bool = False
+    # Checked before each question against everything spent today (terminal included), from the
+    # traces, so a restart does not reset it. Deployment-only: never set in a preset.
+    ask_daily_max_usd: Decimal = Field(Decimal("2.00"), gt=0)
+
+
 class AgentSettings(BaseModel):
     model: str = "claude-sonnet-5-5"
     effort: Effort = "medium"
@@ -117,6 +128,7 @@ class Config(BaseModel):
     # The preset file this config extends, resolved by load_config; None when it extends none.
     extends: Path | None = None
     doctor: DoctorConfig = DoctorConfig()
+    web: WebConfig = WebConfig()
 
     @field_validator("timezone")
     @classmethod

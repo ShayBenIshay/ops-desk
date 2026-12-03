@@ -3,8 +3,11 @@
 Each page is tagged with a tier by ``@page``. ``open`` means "a browser on this machine".
 ``sensitive`` is for anything that can carry record text (questions, answers, client names,
 amounts): today it means the same machine and the ``stage.text`` setting switched on; when a login
-exists, that check is added here and nowhere else. A route with no tier, or a tier nobody defined,
-is refused, so a page added without thinking about who may see it is closed by default.
+exists, that check is added here and nowhere else. ``operate`` is for the routes that act (today
+only asking the desk): the same machine, the deployment's switch on, and a request that comes from
+this dashboard's own page (``same_origin``); the route adds its own form token on top. A route with
+no tier, or a tier nobody defined, is refused, so a page added without thinking about who may see
+it is closed by default.
 """
 
 from __future__ import annotations
@@ -28,6 +31,8 @@ POLICIES = {
         "default-src 'none'; script-src 'self'; img-src 'self'; connect-src 'self'; "
         "style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     ),
+    # The strict policy, except that the page's form may post back to this dashboard. No script.
+    "form": _STRICT.replace("form-action 'none'", "form-action 'self'"),
 }
 
 
@@ -58,7 +63,20 @@ def _is_local() -> bool:
     return request.remote_addr in LOCAL_ADDRS and _host_name(request.host) in LOCAL_HOSTS
 
 
-def install(app: Flask, sensitive_enabled: Callable[[], bool] = lambda: False) -> None:
+def same_origin() -> bool:
+    """The request was sent by a page of this very dashboard: the browser's Origin header names
+    this host, and if the browser says where the request came from (Sec-Fetch-Site), it says
+    same-origin. A page on another site, an opaque "null" origin or no Origin at all fail."""
+    if request.headers.get("Origin") != f"{request.scheme}://{request.host}":
+        return False
+    return request.headers.get("Sec-Fetch-Site", "same-origin") == "same-origin"
+
+
+def install(
+    app: Flask,
+    sensitive_enabled: Callable[[], bool] = lambda: False,
+    operate_enabled: Callable[[], bool] = lambda: False,
+) -> None:
     @app.before_request
     def gate() -> None:
         if not _is_local():
@@ -70,7 +88,10 @@ def install(app: Flask, sensitive_enabled: Callable[[], bool] = lambda: False) -
             return
         if tier == "sensitive" and sensitive_enabled():
             return
-        abort(403)  # untagged, an unknown tier, or sensitive while it is switched off
+        if tier == "operate" and operate_enabled() and same_origin():
+            return
+        # untagged, an unknown tier, a tier switched off, or an action not from our own page
+        abort(403)
 
     @app.after_request
     def headers(response):  # type: ignore[no-untyped-def]
