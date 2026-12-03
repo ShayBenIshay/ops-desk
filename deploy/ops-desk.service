@@ -1,0 +1,50 @@
+# systemd unit for the ops-desk dashboard on a server. See deploy/DEPLOY.md.
+# Install: sudo cp deploy/ops-desk.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#
+# It listens on 127.0.0.1 only. Your devices reach it through a local HTTPS proxy on a private
+# network (for example `tailscale serve`), on a host name listed in the config's web.remote_hosts,
+# where every page needs a login.
+
+[Unit]
+Description=ops-desk dashboard (agents, traces, asking the desk)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=opsdesk
+Group=opsdesk
+WorkingDirectory=/opt/ops-desk/app
+# ANTHROPIC_API_KEY=... (chmod 600, owned by opsdesk). Only needed when web.ask is on.
+EnvironmentFile=/opt/ops-desk/.env
+ExecStart=/opt/ops-desk/app/.venv/bin/opsdesk serve --config /opt/ops-desk/config/ops-desk.yaml --host 127.0.0.1 --port 8765
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+# Hardening: everything is read-only except the trace and proposal folders; the data copy is
+# read-only on purpose (the engine never writes to a deployment's data).
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=/var/lib/ops-desk/traces /var/lib/ops-desk/proposals
+ReadOnlyPaths=/var/lib/ops-desk/data
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

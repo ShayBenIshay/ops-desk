@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-web = ["flask>=3.0"]  # the read-only dashboard (`opsdesk serve`)
+web = ["flask>=3.0", "waitress>=3.0"]  # the dashboard (`opsdesk serve`)
 
 [project.scripts]
 opsdesk = "opsdesk.cli:main"
@@ -21,6 +21,7 @@ opsdesk = "opsdesk.cli:main"
 [dependency-groups]
 dev = [
     "flask>=3.0",
+    "waitress>=3.0",
     "pytest>=8.0",
     "ruff>=0.6",
 ]

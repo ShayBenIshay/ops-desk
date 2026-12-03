@@ -344,8 +344,9 @@ def test_the_live_endpoints_cannot_write_and_keep_the_strict_policy(client, url)
 def test_every_route_in_the_app_is_read_only(deployment):
     app = create_app(deployment[1])
     for rule in app.url_map.iter_rules():
-        # POST /ask (asking the desk, M3) is the one route that acts; it has its own tests.
-        allowed = {"GET", "HEAD", "OPTIONS"} | ({"POST"} if rule.rule == "/ask" else set())
+        # The routes that act (M3) each have their own tests: asking the desk, and the login.
+        acting = {"/ask", "/login", "/logout"}
+        allowed = {"GET", "HEAD", "OPTIONS"} | ({"POST"} if rule.rule in acting else set())
         assert rule.methods <= allowed, rule.rule
 
 

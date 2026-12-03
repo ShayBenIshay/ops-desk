@@ -60,6 +60,7 @@
   form.ask button { margin-top: 10px; padding: 9px 18px; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 8px; cursor: pointer; }
   form.ask button:disabled { opacity: 0.5; cursor: default; }
   .notice { padding: 10px 12px; border-radius: 8px; margin: 0 0 16px; }
+  input.field { width: 100%; padding: 9px 12px; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
   .answer { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; white-space: pre-wrap; word-break: break-word; }
 </style>
 </head>
@@ -71,6 +72,7 @@
   <a href="{{ url_for('traces') }}">Traces</a>
   <a href="{{ url_for('proposals_page') }}">Proposals</a>
   <a href="{{ url_for('stage_list') }}">Stage</a>
+  {% if g.user %}<a href="{{ url_for('logout_page') }}" style="margin-left:auto">Log out</a>{% endif %}
 </nav></header>
 <main>
 {% block body %}{% endblock %}

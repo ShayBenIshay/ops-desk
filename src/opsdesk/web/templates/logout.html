@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Log out - Ops Desk{% endblock %}
+{% block body %}
+<h1>Log out</h1>
+{% if g.user %}
+<p class="sub">Logged in as {{ g.user.name }}. Logging out ends this session on this device.</p>
+<form class="ask" method="post" action="{{ url_for('logout_submit') }}">
+  <input type="hidden" name="csrf" value="{{ token }}">
+  <button type="submit">Log out</button>
+</form>
+{% else %}
+<p class="sub">There is no login on this machine: nothing to log out of.</p>
+{% endif %}
+{% endblock %}

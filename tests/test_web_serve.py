@@ -1,10 +1,12 @@
 """How the dashboard server is started.
 
 The live stage polls every half second while other pages load, so the server must not handle one
-request at a time (a held-open connection would freeze the page). Every handler is read-only, so
-threads share nothing that can be damaged.
+request at a time (a held-open connection would freeze the page). The few handlers that keep state
+in memory (a running question, the login limiter) guard it with locks. With the web extra the
+server is waitress, a production server; without it, Werkzeug's development server.
 """
 
+import sys
 import threading
 import time
 
@@ -13,12 +15,23 @@ import pytest
 from opsdesk import web
 
 
-def test_serve_starts_a_threaded_server_without_the_reloader(monkeypatch):
+def test_serve_uses_waitress_with_several_threads(monkeypatch):
+    import waitress
+
+    seen = {}
+    monkeypatch.setattr(waitress, "serve", lambda app, **kwargs: seen.update(app=app, **kwargs))
+    web.serve("app", "127.0.0.1", 8765)
+    assert (seen["app"], seen["host"], seen["port"]) == ("app", "127.0.0.1", 8765)
+    assert seen["threads"] > 1
+
+
+def test_without_waitress_serve_falls_back_to_a_threaded_server_without_the_reloader(monkeypatch):
     seen = {}
 
     def fake_run_simple(host, port, app, **kwargs):
         seen.update(host=host, port=port, app=app, **kwargs)
 
+    monkeypatch.setitem(sys.modules, "waitress", None)  # `import waitress` now fails
     monkeypatch.setattr("werkzeug.serving.run_simple", fake_run_simple)
     web.serve("app", "127.0.0.1", 8765)
     assert seen["threaded"] is True

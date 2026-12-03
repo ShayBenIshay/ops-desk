@@ -71,7 +71,11 @@ fully synthetic deployment. What comes next, in order: `docs/plans/roadmap.md`.
   then open http://127.0.0.1:8765. Needs the web extra: `uv sync --extra web`. `--host` refuses
   anything but localhost. Read-only unless the config sets `web: {ask: true}`: then `/ask` asks
   the desk, and the server needs the API key: `uv run --env-file .env opsdesk serve ...`.
-  Templates load once per start: restart the server to see a template change.
+  Templates load once per start: restart the server to see a template change. Served by
+  waitress (the web extra), else Werkzeug.
+- Remote access accounts: `uv run opsdesk web add-user <name> --config <config>` (asks twice,
+  never shows the password; creates the session secret), `web users`, `web logout-all` (new
+  secret: every login ends at the next restart). Server deployment: `deploy/DEPLOY.md`.
 - A stopped `opsdesk serve` can leave a copy running that keeps answering with old code. Before
   checking a change in the browser, look with `pgrep -fl opsdesk` and stop any leftover.
 - Long quoted heredocs are fragile in the Bash tool: write helper scripts and multi-line commit
@@ -92,7 +96,7 @@ list/show shared by `proposals` and `chat`), `confirm.py` (the human-only "payme
 `cli.py`, `config.py`, `evals/` (`cases.py` case format, `checks.py`, `runner.py`, `report.py`),
 `alerts.py` (alert rules, pure), `notify.py` (Telegram delivery and sent-state), `timeutil.py`
 (time zones), `web/` (the Flask dashboard: `app.py`, `data.py`, `access.py`, `stage.py`, `stage_stats.py`, `templates/`,
-`static/stage/`). `presets/`: shared setups a config pulls in with `extends:` (today
+`static/stage/`). `deploy/`: the server kit (guide, systemd unit, config example). `presets/`: shared setups a config pulls in with `extends:` (today
 `business-kb-desk.yaml`: the desk, its specialists, their policy and the house rules).
 
 ## Status and plan
@@ -332,13 +336,46 @@ the synthetic traces.
   (form, token, run, refresh, error state; no console errors). Tried by the owner with a live
   model on their own data (2026-12-03): works.
 
+### M3 slice 2 as built: the login for remote access (code; deployed with M2)
+
+- **Who is remote** (`web/access.py`): a request whose Host is one of `web.remote_hosts`
+  (lowercase DNS names, no port; validated) and that comes from `127.0.0.1` (the local HTTPS
+  proxy, Tailscale serve). Every page needs a login except the `login` tier (`/login`, `POST
+  /logout`); without one a page redirects to `/login?next=...` and `/api/...` gets 401. Acting
+  (`operate`) also needs the owner role and an `https://` Origin (the proxy reaches us over plain
+  HTTP; the browser's page was HTTPS). A request with proxy headers (`Forwarded`, `X-Forwarded-*`,
+  `X-Real-IP`, `Tailscale-*`) on a local Host name is refused, so a proxy that rewrote the Host
+  would fail closed, never pass as "this machine". `web.allow_local: false` refuses this machine
+  entirely (the server setting). `/login` on this machine is a 404.
+- **Accounts** (`web/auth.py`): scrypt (stdlib, n=2^15, r=8, p=1, 16-byte salt) in a JSON users
+  file written atomically with mode 600; a damaged file is an `AuthFileError` naming the file
+  only. Names `[a-z][a-z0-9_-]{0,31}`, passwords 12+ characters, role `owner` only. An unknown name
+  costs the same work as a wrong password and gets the same answer. `LoginLimiter`: five failures
+  for a name within 15 minutes lock it for 15 minutes (memory only, bounded).
+- **Sessions**: Flask's signed cookie keyed by `web.secret_file` (random, mode 600; the app refuses
+  to start remote access without it); HttpOnly, Secure, SameSite=Strict; `session_days` (7) from
+  the login, not refreshed per request. The session holds the name and a fingerprint of the stored
+  hash, so a new password ends the old logins. `logout-all` replaces the secret (effective at the
+  next restart). Login, logout and the ask form share the per-start form token and the
+  same-origin check; `next` only ever leads to a path on this dashboard.
+- **Serve**: refuses remote access until there is an owner and a secret, warns when either file
+  can be read by others, says which host names need a login. Waitress when installed.
+- **Server kit** (`deploy/`): `DEPLOY.md` (Tailscale, the `opsdesk` user, uv, data copy, config,
+  API key typed on the server, add-user, systemd, `tailscale serve`, updating),
+  `ops-desk.service` (127.0.0.1 only, `ProtectSystem=strict`, data read-only, writes only traces
+  and proposals), `server.config.example.yaml` (extends `presets/business-kb-desk-read.yaml`, the
+  same desk with no proposing tools). Tests keep the kit loadable and the unit on localhost.
+- **Verified**: tests, including three deliberate breaks of the guards (proxy headers ignored, an
+  http origin accepted, a password change keeping old sessions), each caught; one of them first
+  slipped through and got its own proxy-shaped test. Not yet run on a server.
+
 ### Planned, not built
 
 The order of work is `docs/plans/roadmap.md` (agreed 2026-12-03; M3 moved before M2 the same
 day): M1 correct on a real Business KB (all built; the exit check, a week of real questions, is
-running), M3 operate from the phone in five slices (1 built: asking from the browser; next 2:
-login and the phone over a private network), M2 hosted on a VPS, M4 agents defined by the
-deployment, M5 onboarding.
+running), M3 operate from the phone in five slices (1 built: asking from the browser; 2's code
+built: the login), M2 hosted on a VPS (the deploy kit built; the server itself next, together
+with slice 2), M4 agents defined by the deployment, M5 onboarding.
 Postponed: the GitHub dev agent and the UI redesign. Last: a customer-facing agent. The details
 behind M2 and M3 are in `vps-and-dev-agent.md` and `ui-and-stage.md`. Present a design before
 coding any milestone, as usual. Do not start one unprompted.

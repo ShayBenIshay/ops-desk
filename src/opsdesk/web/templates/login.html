@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Log in - Ops Desk{% endblock %}
+{% block body %}
+<h1>Log in</h1>
+<p class="sub">This dashboard holds business records. Log in to see them.</p>
+{% if message %}<p class="notice bad">{{ message }}</p>{% endif %}
+<form class="ask" method="post" action="{{ url_for('login_submit') }}" style="max-width:420px">
+  <input type="hidden" name="csrf" value="{{ token }}">
+  <input type="hidden" name="next" value="{{ next }}">
+  <p><label>Name<br><input class="field" name="name" value="{{ name }}" autocomplete="username" autocapitalize="none" required></label></p>
+  <p><label>Password<br><input class="field" type="password" name="password" autocomplete="current-password" required></label></p>
+  <button type="submit">Log in</button>
+</form>
+{% endblock %}

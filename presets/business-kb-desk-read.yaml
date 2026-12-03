@@ -1,0 +1,44 @@
+# The Business KB desk, read-only: the same desk and specialists as business-kb-desk.yaml, but no
+# agent may file a proposal. For a server whose copy of the data is refreshed from elsewhere,
+# where a proposal could not be applied, until proposals become pull requests. A deployment uses
+# it with
+#
+#   extends: <path to this file, relative to the config>
+#
+# Keep `agents:` identical to business-kb-desk.yaml (a test checks it).
+
+agents:
+  desk:
+    model: claude-haiku-4-5
+    max_turns: 6
+    max_cost_usd: 0.50
+  finance:
+    model: claude-sonnet-5-5
+    effort: medium
+    max_cost_usd: 0.30
+  planner:
+    model: claude-sonnet-5-5
+    effort: medium
+    max_cost_usd: 0.30
+
+policy:
+  agents:
+    desk:                       # no data tools: it can only ask a specialist
+      max_risk: read
+      tools: [ask_finance, ask_planner]
+    finance:
+      max_risk: read
+      tools:
+        - list_clients
+        - get_client
+        - get_engagements
+        - list_payments
+        - compute_balance
+        - hours_summary
+    planner:
+      max_risk: read
+      tools:
+        - list_clients
+        - get_client
+        - list_tasks
+        - list_reminders

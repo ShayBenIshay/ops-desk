@@ -201,8 +201,9 @@ def test_a_page_with_no_access_tier_is_refused_by_default(tmp_deployment):
 def test_every_route_is_read_only(tmp_deployment):
     _, config = tmp_deployment
     for rule in create_app(config).url_map.iter_rules():
-        # POST /ask (asking the desk, M3) is the one route that acts; it has its own tests.
-        allowed = {"GET", "HEAD", "OPTIONS"} | ({"POST"} if rule.rule == "/ask" else set())
+        # The routes that act (M3) each have their own tests: asking the desk, and the login.
+        acting = {"/ask", "/login", "/logout"}
+        allowed = {"GET", "HEAD", "OPTIONS"} | ({"POST"} if rule.rule in acting else set())
         assert rule.methods <= allowed, rule.rule
 
 
@@ -240,7 +241,7 @@ def test_serve_refuses_to_listen_beyond_localhost(tmp_path, capsys, monkeypatch)
         code = cli.main(["serve", "--config", str(cfg), "--host", host])
         assert code == 1
     assert started == []
-    assert "no login" in capsys.readouterr().err
+    assert "listens on this machine only" in capsys.readouterr().err
 
 
 def test_serve_listens_on_localhost_by_default(tmp_path, capsys, monkeypatch):

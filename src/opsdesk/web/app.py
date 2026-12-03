@@ -1,12 +1,14 @@
 """The dashboard app: pages over the trace files, read-only except asking the desk (``/ask``,
-off unless the deployment switches it on). Start it with ``opsdesk serve``."""
+off unless the deployment switches it on) and logging in from another device. Start it with
+``opsdesk serve``."""
 
 from __future__ import annotations
 
+import hmac
 import json
 from collections.abc import Callable
 from dataclasses import asdict
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -18,12 +20,13 @@ from flask import (
     render_template,
     request,
     send_from_directory,
+    session,
     url_for,
 )
 
 from opsdesk import notify
 from opsdesk.alerts import evaluate
-from opsdesk.config import Config
+from opsdesk.config import Config, ConfigError
 from opsdesk.proposals import ProposalStore, proposal_statuses
 from opsdesk.render import money
 from opsdesk.timeutil import local_day, local_stamp, today_in, zone_name
@@ -32,6 +35,7 @@ from opsdesk.tracing.stage_live import live_dir, read_say, transcripts_dir
 from opsdesk.tracing.view import resolve_trace_id
 from opsdesk.web import access
 from opsdesk.web.ask import AskDesk, in_thread, question_problem, spent_today
+from opsdesk.web.auth import AuthFileError, LoginLimiter, User, UsersFile, read_secret
 from opsdesk.web.data import overview, proposal_rows, trace_detail, trace_rows
 from opsdesk.web.stage import build_scene, live_runs, live_update
 from opsdesk.web.stage_stats import roster_from_config
@@ -69,6 +73,19 @@ def _pretty(value: Any) -> str:
     return json.dumps(value, indent=1, ensure_ascii=False, default=str)
 
 
+def safe_next(value: str | None) -> str:
+    """Where to go after the login: a path on this dashboard, never another site."""
+    if (
+        not value
+        or not value.startswith("/")
+        or value.startswith("//")
+        or "\\" in value
+        or any(ord(c) < 32 for c in value)
+    ):
+        return "/"
+    return value
+
+
 def _default_agent(config: Config) -> Any:
     from opsdesk.app import build_agent, make_llm  # imported here: only asking needs the SDK
 
@@ -96,14 +113,100 @@ def create_app(
         money=money,
     )
     app.jinja_env.globals["tz_name"] = zone_name(tz)
+    users = UsersFile(config.web.users_file)
+    limiter = LoginLimiter()
+    if config.web.remote_hosts:
+        secret = read_secret(config.web.secret_file)
+        if secret is None:
+            raise ConfigError(
+                "web.remote_hosts is set but there is no session secret yet: run "
+                "`opsdesk web add-user <name> --config ...` first"
+            )
+        app.secret_key = secret
+    app.config.update(
+        SESSION_COOKIE_HTTPONLY=True,  # scripts cannot read it
+        SESSION_COOKIE_SECURE=True,  # sent over HTTPS only (remote access is always HTTPS)
+        SESSION_COOKIE_SAMESITE="Strict",  # never sent with a request another site starts
+        SESSION_REFRESH_EACH_REQUEST=False,  # a login lasts from when it was made
+        PERMANENT_SESSION_LIFETIME=timedelta(days=config.web.session_days),
+    )
+
+    def current_user() -> User | None:
+        name, stamp = session.get("user"), session.get("stamp")
+        if not isinstance(name, str) or not isinstance(stamp, str):
+            return None
+        try:
+            user = users.user(name)
+        except AuthFileError:
+            return None
+        if user is None or not hmac.compare_digest(user.stamp, stamp):
+            return None  # removed, or the password changed since this login
+        return user
+
     access.install(
         app,
         sensitive_enabled=lambda: config.stage.text,
         operate_enabled=lambda: config.web.ask,
+        remote_hosts=config.web.remote_hosts,
+        allow_local=config.web.allow_local,
+        current_user=current_user,
     )
     desk = AskDesk(
         agent_factory or (lambda: _default_agent(config)), config.proposals_dir, start or in_thread
     )
+
+    # --- login (M3 slice 2): only on the remote host names ------------------------------------
+
+    @app.get("/login")
+    @access.page(tier="login", policy="form")
+    def login_page():
+        if current_user():
+            return redirect("/")
+        nxt = safe_next(request.args.get("next"))
+        return render_template("login.html", token=desk.token, next=nxt, message=None, name="")
+
+    @app.post("/login")
+    @access.page(tier="login", policy="form")
+    def login_submit():
+        if not access.same_origin() or not desk.token_ok(request.form.get("csrf", "")):
+            abort(403)
+        name = request.form.get("name", "").strip().lower()
+        password = request.form.get("password", "")
+        nxt = safe_next(request.form.get("next"))
+
+        def refuse(code: int, message: str):
+            page = render_template(
+                "login.html", token=desk.token, next=nxt, message=message, name=name
+            )
+            return page, code
+
+        if limiter.locked(name):
+            return refuse(429, "too many attempts: try again in 15 minutes")
+        try:
+            user = users.check(name, password)
+        except AuthFileError:
+            return refuse(503, "the accounts file cannot be read; see the server's terminal")
+        if user is None:
+            limiter.failed(name)
+            return refuse(401, "wrong name or password")
+        limiter.succeeded(name)
+        session.clear()
+        session.permanent = True
+        session["user"], session["stamp"] = user.name, user.stamp
+        return redirect(nxt, code=303)
+
+    @app.get("/logout")
+    @access.page(policy="form")
+    def logout_page():
+        return render_template("logout.html", token=desk.token)
+
+    @app.post("/logout")
+    @access.page(tier="login", policy="form")
+    def logout_submit():
+        if not access.same_origin() or not desk.token_ok(request.form.get("csrf", "")):
+            abort(403)
+        session.clear()
+        return redirect(url_for("login_page"), code=303)
 
     def proposals() -> tuple[list[dict[str, Any]], bool]:
         """Proposal metadata rows, and whether some proposal file could not be read."""

@@ -1,0 +1,23 @@
+# ops-desk on a server: the read-only desk, reached from your own devices over a private network.
+# Copy to /opt/ops-desk/config/ops-desk.yaml and fill in the <...> values. See deploy/DEPLOY.md.
+
+# Read-only: the data here is a copy refreshed from elsewhere, so a proposal filed on the server
+# could not be applied. Switch to business-kb-desk.yaml once proposals become pull requests.
+extends: ../app/presets/business-kb-desk-read.yaml
+
+data_dir: /var/lib/ops-desk/data            # your Business KB copy; the engine never writes to it
+proposals_dir: /var/lib/ops-desk/proposals
+trace:
+  dir: /var/lib/ops-desk/traces
+self_entity:
+  slug: <the slug your KB uses for the business itself>
+  profile: <that profile's file, relative to data_dir>
+timezone: <IANA zone name, for example Europe/Berlin>
+
+web:
+  ask: true                                 # ask the desk from the browser; needs the API key
+  ask_daily_max_usd: 2.00
+  remote_hosts: [<machine>.<tailnet>.ts.net]   # the name `tailscale serve` gives this machine
+  allow_local: false                        # nobody on the server itself gets in without a login
+  # users_file and secret_file default to web-users.json and web-secret next to this file;
+  # `opsdesk web add-user <name> --config <this file>` creates both.

@@ -1,8 +1,10 @@
 # Roadmap
 
 Status: agreed 2026-12-03. Built so far: M1's hours flags, retainer hours left, the desk preset
-and the unknown-field warning (M1's exit check is running), and M3 slice 1, asking from the
-browser. A design is presented before coding each milestone and each slice, as usual.
+and the unknown-field warning (M1's exit check is running); M3 slice 1, asking from the browser;
+and M3 slice 2's code, the login, built together with M2's deploy kit (the owner chose a server
+over their own machine for 24/7 access). A design is presented before coding each milestone and
+each slice, as usual.
 
 ## What ops-desk is
 
@@ -67,11 +69,13 @@ Built in slices, each with its own design and go-ahead:
    daily spend cap (`web.ask_daily_max_usd`, default $2.00) counted from the traces. The first
    route that acts: the `operate` access tier (this machine, the switch on, same-origin), a form
    token, and a content policy that lets only that form post back.
-2. **Login, then the phone.** Sessions and secure cookies, filling in the `sensitive` tier that
-   `web/access.py` was built for ("when a login exists, the sensitive tier is checked there and
-   nowhere else"); roles (owner: ask and see everything; viewer: read only) with cost caps per
-   role. The owner's machine becomes reachable from the phone over a private network (for example
-   Tailscale) with TLS, never a public port; a production WSGI server replaces Werkzeug there.
+2. **Login, then the phone (code built; deployed together with M2).** A request on one of
+   `web.remote_hosts`, arriving through a local HTTPS proxy on a private network (Tailscale serve),
+   needs a login for every page: scrypt-hashed passwords in a private users file
+   (`opsdesk web add-user`), a signed session cookie (HttpOnly, Secure, SameSite=Strict, 7 days
+   from the login), a lockout after five wrong passwords. Owner only; a read-only viewer role
+   comes when someone else needs access. Waitress replaces Werkzeug. The owner chose a server over
+   their own machine for 24/7 access, so this ships with M2's deploy kit (`deploy/`).
 3. **Proposals in the browser.** Read each proposal's diff and discard it. Still no "apply".
 4. **Proposals become pull requests** on the data repo (stage 4 of `vps-and-dev-agent.md`): a
    separate GitHub App installed only there, `agent/<proposal-id>` branches pushed from the
@@ -89,10 +93,13 @@ Goal: ops-desk runs on a server, not only on a laptop. This is stage 2 of
 
 - Provision and harden: its own non-root Unix user (the box may host other small services),
   SSH keys, firewall, automatic updates.
-- uv and ops-desk installed, the env file `chmod 600`, `opsdesk serve` under systemd.
-- A read-only clone of the data repo (deploy key plus a scheduled pull). The engine still never
-  writes to it.
-- Reachable over a private network only (for example Tailscale); no public port yet.
+- uv and ops-desk installed, the env file `chmod 600`, `opsdesk serve` under systemd. **Kit
+  built**: `deploy/DEPLOY.md`, a hardened `deploy/ops-desk.service`, and
+  `deploy/server.config.example.yaml` on the read-only desk preset
+  (`presets/business-kb-desk-read.yaml`, no proposals until they become pull requests).
+- A read-only copy of the data, refreshed from wherever the KB lives (a scheduled pull of the data
+  repo, or a push after each change; the deployment chooses). The engine still never writes to it.
+- Reachable over a private network only (Tailscale serve); no public port.
 - Encrypted off-box backups of traces, transcripts and proposals; `doctor` runs on the box.
 
 Exit: `ask` and the dashboard work on the server against the clone, and a restore from backup has

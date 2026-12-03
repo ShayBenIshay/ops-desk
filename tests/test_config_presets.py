@@ -141,3 +141,30 @@ def test_the_acme_desk_config_uses_the_shared_preset_and_keeps_its_setup():
     ]
     assert set(config.policy.rules) == HOUSE_RULES
     assert config.timezone == "Asia/Jerusalem"  # the deployment's own, not the preset's
+
+
+# --- the read-only desk, for a server (no proposals until they become pull requests) ----------
+
+READ_PRESET = ROOT / "presets" / "business-kb-desk-read.yaml"
+
+
+def test_the_read_only_preset_is_the_same_desk_with_no_way_to_propose(tmp_path):
+    import yaml
+
+    from opsdesk.agent.testing import ScriptedLLM
+    from opsdesk.app import build_agent
+
+    desk = yaml.safe_load(PRESET.read_text(encoding="utf-8"))
+    read = yaml.safe_load(READ_PRESET.read_text(encoding="utf-8"))
+    assert read["agents"] == desk["agents"]  # one desk, two ways to run it: keep them in step
+    acme = (ROOT / "examples" / "acme-agency" / "data").as_posix()
+    own = f"data_dir: {acme}\nself_entity: {{slug: acme-internal, profile: acme-internal.md}}\n"
+    config = load_config(write(tmp_path / "c.yaml", f"extends: {READ_PRESET}\n{own}"))
+    for name, agent in config.policy.agents.items():
+        assert agent.max_risk == "read", name
+        assert not [t for t in agent.tools if t.startswith("propose_")], name
+    for name in ("finance", "planner"):
+        full = [t for t in desk["policy"]["agents"][name]["tools"] if not t.startswith("propose_")]
+        assert config.policy.agents[name].tools == full  # every read tool is still there
+    models = {n: ScriptedLLM([], model="claude-sonnet-5-5") for n in ("desk", "finance", "planner")}
+    build_agent(config, llms=models)  # the engine's own policy checks accept it

@@ -65,6 +65,8 @@ DOCTOR_SOURCES = (
 )
 # What a field name looks like. doctor prints a key only if it matches; anything else is counted.
 FIELD_NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
+# A DNS name with at least one dot and no port, as a browser sends it in the Host header.
+HOST_NAME = re.compile(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{1,63}")
 
 
 class DoctorConfig(BaseModel):
@@ -97,6 +99,34 @@ class WebConfig(BaseModel):
     # Checked before each question against everything spent today (terminal included), from the
     # traces, so a restart does not reset it. Deployment-only: never set in a preset.
     ask_daily_max_usd: Decimal = Field(Decimal("2.00"), gt=0)
+    # Host names another device reaches this dashboard on, through a local HTTPS proxy such as
+    # Tailscale serve (for example "box.tailnet-name.ts.net"). Every page there needs a login.
+    remote_hosts: list[str] = []
+    # Pages for a browser on this machine without a login. A server turns it off.
+    allow_local: bool = True
+    # The accounts and the session key, both written by `opsdesk web add-user`; relative paths
+    # are resolved against the config's folder. Both must be readable by their owner only.
+    users_file: Path = Path("web-users.json")
+    secret_file: Path = Path("web-secret")
+    # A login lasts this many days from the moment it was made, then it is asked for again.
+    session_days: int = Field(7, ge=1, le=90)
+
+    @field_validator("remote_hosts")
+    @classmethod
+    def _check_hosts(cls, value: list[str]) -> list[str]:
+        hosts = [h.strip().lower() for h in value]
+        for host in hosts:
+            if host in ("localhost", "127.0.0.1", "[::1]", "::1") or not HOST_NAME.fullmatch(host):
+                raise ValueError("remote_hosts holds a name that is not a plain remote host name")
+        return hosts
+
+    @model_validator(mode="after")
+    def _something_can_reach_it(self) -> WebConfig:
+        if not self.allow_local and not self.remote_hosts:
+            raise ValueError(
+                "allow_local is off and there are no remote_hosts: nothing could reach it"
+            )
+        return self
 
 
 class AgentSettings(BaseModel):
@@ -184,6 +214,12 @@ def load_config(path: Path | str) -> Config:
             ),
             "proposals_dir": resolve(config.proposals_dir),
             "pricing_file": resolve(config.pricing_file) if config.pricing_file else None,
+            "web": config.web.model_copy(
+                update={
+                    "users_file": resolve(config.web.users_file),
+                    "secret_file": resolve(config.web.secret_file),
+                }
+            ),
         }
     )
 

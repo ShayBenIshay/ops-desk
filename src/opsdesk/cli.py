@@ -296,8 +296,9 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         return 1
     if args.host not in web.LOOPBACK_HOSTS:
         print(
-            f"error: refusing to listen on {args.host}: the dashboard has no login yet, "
-            "so it only runs on this machine (127.0.0.1)",
+            f"error: refusing to listen on {args.host}: the dashboard listens on this machine "
+            "only (127.0.0.1); another device reaches it through a local HTTPS proxy with a "
+            "login (web.remote_hosts, see deploy/DEPLOY.md)",
             file=sys.stderr,
         )
         return 1
@@ -307,13 +308,19 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         print("error: the dashboard needs Flask: run `uv sync --extra web`", file=sys.stderr)
         return 1
     config = load_config(config_path)
+    if config.web.remote_hosts and not _remote_ready(config):
+        return 1
     app = create_app(config)
     mode = (
         f"asking is on at /ask, daily limit ${config.web.ask_daily_max_usd:.2f}"
         if config.web.ask
         else "read-only"
     )
-    print(f"dashboard on http://{args.host}:{args.port} ({mode}, this machine only; Ctrl+C stops)")
+    print(f"dashboard on http://{args.host}:{args.port} ({mode}; Ctrl+C stops)")
+    if config.web.remote_hosts:
+        print(f"remote access: login required on {', '.join(config.web.remote_hosts)}")
+    if not config.web.allow_local:
+        print("this machine's browser is refused (web.allow_local is off)")
     if config.web.ask and not os.environ.get("ANTHROPIC_API_KEY"):  # set or not; never its value
         print(
             "warning: asking is on but no API key is in this environment; start the server with "
@@ -322,6 +329,89 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         )
     web.serve(app, args.host, args.port)
     return 0
+
+
+def _remote_ready(config: Config) -> bool:
+    """Remote access needs an owner account and a session secret; both files private."""
+    from opsdesk.web import auth
+
+    hint = "run `opsdesk web add-user <name> --config ...` first"
+    try:
+        has_owner = auth.UsersFile(config.web.users_file).has_owner()
+        has_secret = auth.read_secret(config.web.secret_file) is not None
+    except auth.AuthFileError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return False
+    if not (has_owner and has_secret):
+        print(
+            f"error: remote access needs an owner account and a session secret: {hint}",
+            file=sys.stderr,
+        )
+        return False
+    for path in (config.web.users_file, config.web.secret_file):
+        if auth.loose_permissions(path):
+            print(f"warning: {path} can be read by others: chmod 600 {path}", file=sys.stderr)
+    return True
+
+
+def _cmd_web_add_user(args: argparse.Namespace) -> int:
+    from opsdesk.web import auth
+
+    config = _web_config(args)
+    if config is None:
+        return 1
+    first = auth.getpass(f"password for {args.name}: ")
+    second = auth.getpass("the same password again: ")
+    if first != second:
+        print("error: the two passwords differ; nothing was saved", file=sys.stderr)
+        return 1
+    try:
+        auth.UsersFile(config.web.users_file).add(args.name, first)
+    except ValueError as exc:  # names the rule or the file, never the password
+        print(f"error: {exc}; nothing was saved", file=sys.stderr)
+        return 1
+    print(f"saved {args.name} (owner) to {config.web.users_file}")
+    if auth.read_secret(config.web.secret_file) is None:
+        auth.write_secret(config.web.secret_file)
+        print(f"created the session secret {config.web.secret_file}")
+    print("a running server sees the new password at once; existing logins of this user end")
+    return 0
+
+
+def _cmd_web_users(args: argparse.Namespace) -> int:
+    from opsdesk.web import auth
+
+    config = _web_config(args)
+    if config is None:
+        return 1
+    names = auth.UsersFile(config.web.users_file).names()
+    for name, role in names:
+        print(f"{name}  {role}")
+    if not names:
+        print("no accounts yet: `opsdesk web add-user <name> --config ...`")
+    return 0
+
+
+def _cmd_web_logout_all(args: argparse.Namespace) -> int:
+    from opsdesk.web import auth
+
+    config = _web_config(args)
+    if config is None:
+        return 1
+    auth.write_secret(config.web.secret_file)
+    print(
+        f"replaced the session secret {config.web.secret_file}: every login ends once the "
+        "server restarts (for example `sudo systemctl restart ops-desk`)"
+    )
+    return 0
+
+
+def _web_config(args: argparse.Namespace) -> Config | None:
+    config_path = args.config or os.environ.get("OPSDESK_CONFIG")
+    if not config_path:
+        print("error: pass --config or set OPSDESK_CONFIG", file=sys.stderr)
+        return None
+    return load_config(config_path)
 
 
 def _is_private(path: Path, platform: str | None = None) -> bool:
@@ -464,12 +554,29 @@ def build_parser() -> argparse.ArgumentParser:
     a_check.set_defaults(func=_cmd_alerts_check)
 
     serve = sub.add_parser(
-        "serve", help="start the read-only dashboard (localhost only; needs `uv sync --extra web`)"
+        "serve", help="start the dashboard (listens on localhost only; needs `uv sync --extra web`)"
     )
     serve.add_argument("--config", help="deployment config file (or set $OPSDESK_CONFIG)")
     serve.add_argument("--host", default="127.0.0.1", help="only localhost addresses are allowed")
     serve.add_argument("--port", type=int, default=8765)
     serve.set_defaults(func=_cmd_serve)
+
+    web_cmd = sub.add_parser("web", help="accounts for reaching the dashboard from another device")
+    web_sub = web_cmd.add_subparsers(dest="web_command", required=True)
+    add_user = web_sub.add_parser(
+        "add-user", help="add an account or change its password (asks twice, never shows it)"
+    )
+    add_user.add_argument("name", help="1-32 lowercase letters, digits, - or _")
+    add_user.add_argument("--config", help="deployment config file (or set $OPSDESK_CONFIG)")
+    add_user.set_defaults(func=_cmd_web_add_user)
+    users_cmd = web_sub.add_parser("users", help="list the accounts (names and roles only)")
+    users_cmd.add_argument("--config", help="deployment config file (or set $OPSDESK_CONFIG)")
+    users_cmd.set_defaults(func=_cmd_web_users)
+    logout_all = web_sub.add_parser(
+        "logout-all", help="replace the session secret, ending every login at the next restart"
+    )
+    logout_all.add_argument("--config", help="deployment config file (or set $OPSDESK_CONFIG)")
+    logout_all.set_defaults(func=_cmd_web_logout_all)
 
     evals = sub.add_parser(
         "eval",

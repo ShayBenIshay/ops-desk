@@ -29,3 +29,7 @@ private/
 
 # Runtime output: which alerts were already sent
 alerts-sent.json
+
+# Remote access accounts and the session key (opsdesk web add-user)
+web-users.json
+web-secret
