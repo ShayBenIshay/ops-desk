@@ -84,6 +84,26 @@ def test_eval_refuses_private_configs_and_private_data(config_file, tmp_path, ca
     assert "only on synthetic data" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("platform", "path", "private"),
+    [
+        # macOS keeps /tmp and /var (and so pytest's tmp_path) in the system folder /private
+        ("darwin", "/private/var/folders/ab/T/pytest-1/config.yaml", False),
+        ("darwin", "/private/tmp/acme/config.yaml", False),
+        ("darwin", "/tmp/acme/config.yaml", False),
+        # a folder named private below it still counts
+        ("darwin", "/private/var/folders/ab/T/private/config.yaml", True),
+        ("darwin", "/Users/someone/ops-desk/private/bb.config.yaml", True),
+        # elsewhere a top-level /private is an ordinary folder named private
+        ("linux", "/private/var/folders/ab/T/pytest-1/config.yaml", True),
+        ("linux", "/srv/ops-desk/private/bb.config.yaml", True),
+        ("linux", "/srv/ops-desk/examples/config.yaml", False),
+    ],
+)
+def test_only_a_folder_named_private_counts_not_the_macos_system_folder(platform, path, private):
+    assert cli._is_private(Path(path), platform=platform) is private
+
+
 @pytest.mark.parametrize("bad", ["0", "-1", "lots"])
 def test_a_bad_cost_cap_is_refused(config_file, bad, capsys):
     assert eval_cmd(config_file, "--max-cost-usd", bad) == 1

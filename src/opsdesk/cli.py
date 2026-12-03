@@ -314,8 +314,12 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
-def _is_private(path: Path) -> bool:
-    return "private" in path.resolve().parts
+def _is_private(path: Path, platform: str | None = None) -> bool:
+    """True if the path is inside a folder named ``private`` (where real-data configs live)."""
+    parts = path.resolve().parts
+    if (platform or sys.platform) == "darwin" and parts[1:2] == ("private",):
+        parts = parts[2:]  # macOS keeps /tmp, /var and /etc in the system folder /private
+    return "private" in parts
 
 
 def _cmd_eval(args: argparse.Namespace) -> int:
