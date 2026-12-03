@@ -62,6 +62,15 @@ def test_the_doctor_changes_nothing_and_creates_nothing(desk):
     assert tree_hash(data) == before and not config.proposals_dir.exists()
 
 
+def test_the_report_names_the_preset_a_config_extends_by_file_name_only(desk):
+    config, _ = desk
+    text, _ = report(config)
+    assert "preset: none" in text
+    preset = Path("/somewhere/presets/business-kb-desk.yaml")
+    text, ok = report(config.model_copy(update={"extends": preset}))
+    assert ok and "preset: business-kb-desk.yaml" in text and "somewhere" not in text
+
+
 def test_no_policy_is_reported_as_the_read_only_default(desk):
     config, _ = desk
     text, ok = report(config.model_copy(update={"policy": None}))

@@ -23,6 +23,7 @@ BIG = Usage(input_tokens=1_000_000, output_tokens=0)  # priced well over any cap
 def config_file(tmp_path):
     """The Acme desk config, with its output folders moved into tmp_path."""
     raw = yaml.safe_load(DESK_CONFIG.read_text(encoding="utf-8"))
+    raw["extends"] = (DESK_CONFIG.parent / raw["extends"]).resolve().as_posix()
     raw["data_dir"] = (EXAMPLES / "data").as_posix()
     raw["proposals_dir"] = (tmp_path / "proposals").as_posix()
     raw["trace"] = {"dir": (tmp_path / "traces").as_posix(), "args": "hash"}

@@ -90,7 +90,8 @@ list/show shared by `proposals` and `chat`), `confirm.py` (the human-only "payme
 `cli.py`, `config.py`, `evals/` (`cases.py` case format, `checks.py`, `runner.py`, `report.py`),
 `alerts.py` (alert rules, pure), `notify.py` (Telegram delivery and sent-state), `timeutil.py`
 (time zones), `web/` (the Flask dashboard: `app.py`, `data.py`, `access.py`, `stage.py`, `stage_stats.py`, `templates/`,
-`static/stage/`).
+`static/stage/`). `presets/`: shared setups a config pulls in with `extends:` (today
+`business-kb-desk.yaml`: the desk, its specialists, their policy and the house rules).
 
 ## Status and plan
 
@@ -272,6 +273,14 @@ the synthetic traces.
   question needs the model to add. The old `billed_hours` (which meant every hour) is gone. Acme:
   Brightside and Oak & Ivy in November, `acme-internal` not charged; eval pairs
   `hours-to-bill-retainer` and `hours-worked-vs-billed`.
+- **Presets** (`extends:`): a config names a preset file (relative to the config); the preset's
+  keys come first and each top-level key the config sets replaces the preset's whole (no
+  half-merged policy). A preset may hold only `agent`, `agents`, `policy`, `alerts` (not
+  `state_file`) and `stage`: paths, the self entity and the time zone stay in the deployment's own
+  config. A preset cannot extend another; a missing or malformed one is a `ConfigError` that the
+  CLI prints as one `error:` line. `doctor` prints the preset's file name. The Acme desk config
+  extends `presets/business-kb-desk.yaml`; a real-data config in `private/` does the same and
+  then holds only its paths, the self entity and the time zone.
 
 ### Planned, not built
 

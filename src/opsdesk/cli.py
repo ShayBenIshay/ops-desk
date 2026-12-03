@@ -14,7 +14,7 @@ from opsdesk.adapters.yaml_kb import YamlKb
 from opsdesk.alerts import Alert, evaluate
 from opsdesk.app import build_agent, human_service, make_llm
 from opsdesk.chat import ChatSession
-from opsdesk.config import Config, load_config
+from opsdesk.config import Config, ConfigError, load_config
 from opsdesk.confirm import ConfirmError, list_expected, propose_confirmation
 from opsdesk.doctor import run_doctor
 from opsdesk.proposals import ProposalStore
@@ -530,7 +530,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if reconfigure:
             reconfigure(encoding="utf-8", errors="replace")
     args = build_parser().parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except ConfigError as exc:  # names the key and the reason; nothing from the data
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

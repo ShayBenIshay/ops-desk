@@ -110,6 +110,7 @@ uv run opsdesk eval --config examples/acme-agency/ops-desk.desk.config.yaml
 
 ```
 src/opsdesk/   engine: domain, adapters, tools, gateway, proposals, agents, tracing, alerts, web
+presets/       shared setups a config pulls in with `extends:` (the Business KB desk)
 examples/      acme-agency: a synthetic deployment (data, configs, eval cases)
 tests/         offline tests, including the injection matrix
 docs/design/   design notes for the stage features

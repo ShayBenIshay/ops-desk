@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import tzinfo
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import yaml
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
@@ -15,6 +16,14 @@ from opsdesk.alerts import AlertsConfig
 from opsdesk.policy import Policy
 from opsdesk.timeutil import zone
 from opsdesk.tracing.events import ArgsMode
+
+# What a preset (`extends:`) may hold: the setup a kind of deployment shares. Paths, the business's
+# own slug and its time zone belong to each deployment and are refused in a preset.
+PRESET_KEYS = frozenset({"agent", "agents", "policy", "alerts", "stage"})
+
+
+class ConfigError(ValueError):
+    """A config file that cannot be loaded as written. The message names the key and the reason."""
 
 
 class SelfEntityConfig(BaseModel):
@@ -67,6 +76,8 @@ class Config(BaseModel):
     pricing_file: Path | None = None  # overrides the price table shipped with the package
     # None means "not configured": the app falls back to the read-only default, never allow-all.
     policy: Policy | None = None
+    # The preset file this config extends, resolved by load_config; None when it extends none.
+    extends: Path | None = None
 
     @field_validator("timezone")
     @classmethod
@@ -97,10 +108,18 @@ def _known() -> list[str]:
 
 
 def load_config(path: Path | str) -> Config:
-    """Load a config file; relative paths are resolved against the config file's folder."""
+    """Load a config file; relative paths are resolved against the config file's folder.
+
+    With ``extends: <preset file>`` the preset's keys come first and each top-level key the config
+    sets replaces the preset's whole, so a policy is never half one file and half the other.
+    """
     path = Path(path).resolve()
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    config = Config(**raw)
+    preset_path = None
+    if isinstance(raw, dict) and "extends" in raw:
+        preset_path = _preset_path(path, raw.pop("extends"))
+        raw = {**_read_preset(preset_path), **raw}
+    config = Config(**raw, extends=preset_path)
 
     def resolve(p: Path) -> Path:
         return p if p.is_absolute() else (path.parent / p).resolve()
@@ -116,3 +135,31 @@ def load_config(path: Path | str) -> Config:
             "pricing_file": resolve(config.pricing_file) if config.pricing_file else None,
         }
     )
+
+
+def _preset_path(config_path: Path, value: object) -> Path:
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError("extends: must name a preset file (a path relative to this config)")
+    preset = Path(value)
+    return preset if preset.is_absolute() else (config_path.parent / preset).resolve()
+
+
+def _read_preset(path: Path) -> dict[str, Any]:
+    """A preset's keys, checked: it may hold only PRESET_KEYS and cannot extend another."""
+    if not path.is_file():
+        raise ConfigError(f"extends: preset file {path} not found")
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ConfigError(f"extends: preset {path.name} must be a mapping of config keys")
+    if "extends" in raw:
+        raise ConfigError(f"extends: preset {path.name} cannot extend another preset")
+    refused = sorted(set(raw) - PRESET_KEYS)
+    if refused:
+        raise ConfigError(
+            f"extends: preset {path.name} may not set {refused}; a preset holds only "
+            f"{sorted(PRESET_KEYS)}. Paths, the business's slug and the time zone belong in "
+            "the deployment's own config"
+        )
+    if isinstance(raw.get("alerts"), dict) and "state_file" in raw["alerts"]:
+        raise ConfigError(f"extends: preset {path.name} may not set alerts.state_file (a path)")
+    return raw

@@ -1,0 +1,56 @@
+# The desk setup for a business whose records are a Business KB: a desk with two specialists,
+# what each may do, and the house rules for changes. A deployment's config uses it with
+#
+#   extends: <path to this file, relative to the config>
+#
+# and adds only what is its own: data_dir, proposals_dir, self_entity, timezone, trace and any
+# alert thresholds. A key the config sets replaces the same key here whole (set `policy:` there
+# and none of this policy is used). A preset may hold only agent, agents, policy, alerts and
+# stage: no paths, no business names.
+
+# The desk routes and relays; the specialists read the data and file proposals. Each has its own
+# model and its own per-request budget. The desk's budget also covers what its specialists spend.
+agents:
+  desk:
+    model: claude-haiku-4-5
+    max_turns: 6
+    max_cost_usd: 0.50
+  finance:
+    model: claude-sonnet-5-5
+    effort: medium
+    max_cost_usd: 0.30
+  planner:
+    model: claude-sonnet-5-5
+    effort: medium
+    max_cost_usd: 0.30
+
+policy:
+  agents:
+    desk:                       # no data tools and no writes: it can only ask a specialist
+      max_risk: read
+      tools: [ask_finance, ask_planner]
+    finance:                    # owns payments.yaml
+      max_risk: propose
+      tools:
+        - list_clients
+        - get_client
+        - get_engagements
+        - list_payments
+        - compute_balance
+        - hours_summary
+        - propose_payment_correction
+    planner:                    # owns tasks.yaml
+      max_risk: propose
+      tools:
+        - list_clients
+        - get_client
+        - list_tasks
+        - list_reminders
+        - propose_task_update
+        - propose_task_updates
+  rules:
+    confirmed-payments-settled: {files: [payments.yaml]}
+    no-agent-receipts: {files: [payments.yaml]}
+    closed-tasks-append-only: {files: [tasks.yaml]}
+    append-only: {files: [hours.yaml]}
+    leads-manual-close: {files: [leads.yaml]}

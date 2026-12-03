@@ -42,6 +42,7 @@ def run_doctor(config: Config) -> tuple[list[str], bool]:
         problem("the data folder was not found")
         return [*lines, "result: 1 problem"], False
     say("data folder: found")
+    say(f"preset: {config.extends.name if config.extends else 'none'}")  # file name, no path
 
     kb = YamlKb.from_config(config)
     _check_loaders(kb, say, problem)

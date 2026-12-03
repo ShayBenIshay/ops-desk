@@ -1,7 +1,7 @@
 # Roadmap
 
-Status: agreed 2026-12-03. Built so far: the M1 hours flags. A design is presented before coding
-each milestone, as usual.
+Status: agreed 2026-12-03. Built so far: the M1 hours flags and the desk preset. A design is
+presented before coding each milestone, as usual.
 
 ## What ops-desk is
 
@@ -46,7 +46,9 @@ Goal: the desk gives answers on a real Business KB that match the KB's own total
   carries that the engine does not model (file and key name only, never values). That is how the
   drift above would have been caught.
 - The deployment's own config uses the desk setup (`agents:` plus policy entries for desk, finance
-  and planner).
+  and planner). Built: the setup is a shared preset (`presets/business-kb-desk.yaml`) that a
+  config pulls in with one `extends:` line, so a deployment's private config holds only its paths,
+  self entity and time zone.
 
 Exit: a week of real questions answered correctly, with costs visible on the dashboard.
 
